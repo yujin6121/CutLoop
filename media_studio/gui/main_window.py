@@ -26,11 +26,13 @@ from PySide6.QtWidgets import (
 
 from media_studio.config.settings_manager import SettingsManager
 from media_studio.gui.audio_page import AudioPage
+from media_studio.gui.batch_convert_dialog import BatchConvertDialog
 from media_studio.gui.gif_page import GifPage
 from media_studio.gui.history_page import HistoryPage
 from media_studio.gui.home_page import HomePage
 from media_studio.gui.image_page import ImagePage
 from media_studio.gui.layout_utils import make_responsive
+from media_studio.gui.playlist_dialog import PlaylistDownloadDialog
 from media_studio.gui.queue_page import QueuePage
 from media_studio.gui.settings_page import SettingsPage
 from media_studio.gui.styles import apply_theme
@@ -48,7 +50,7 @@ from media_studio.tasks.media_tasks import (
 from media_studio.tasks.task import Task
 from media_studio.tasks.task_worker import TaskWorker
 from media_studio.utils.path_utils import ensure_dir
-from media_studio.utils.validators import is_valid_url
+from media_studio.utils.validators import is_playlist_url, is_valid_url
 
 
 @dataclass
@@ -207,6 +209,8 @@ class MainWindow(QMainWindow):
         self.home_page.navigate_requested.connect(self.navigate_to_page)
         self.home_page.url_submitted.connect(self._handle_url_submitted)
         self.home_page.local_file_opened.connect(self.load_local_media)
+        self.home_page.local_files_opened.connect(self.open_batch_convert_dialog)
+        self.home_page.batch_requested.connect(self.open_batch_convert_dialog)
 
         self.settings_page.settings_updated.connect(self._on_settings_updated)
 
@@ -300,6 +304,23 @@ class MainWindow(QMainWindow):
             return
 
         out_dir = ensure_dir(self.settings_manager.get_output_directory())
+        if is_playlist_url(clean_url):
+            dialog = PlaylistDownloadDialog(
+                url=clean_url,
+                output_dir=str(out_dir),
+                parent=self,
+                ffmpeg_manager=self.ffmpeg_manager,
+                default_quality=str(self.settings_manager.get("download_quality", "best")),
+                audio_format=str(self.settings_manager.get("default_audio_format", "mp3")),
+            )
+            dialog.queue_requested.connect(self._enqueue_playlist_downloads)
+            self._open_dialogs.append(dialog)
+            dialog.finished.connect(
+                lambda _result, d=dialog: self._open_dialogs.remove(d) if d in self._open_dialogs else None
+            )
+            dialog.show()
+            return
+
         dialog = UrlDownloadDialog(
             url=clean_url,
             output_dir=str(out_dir),
@@ -322,6 +343,56 @@ class MainWindow(QMainWindow):
         task_id = self._execute_task(task, str(name), "download", download_settings["url"], self.queue_page)
         self.navigate_to_page("queue")
         return task_id
+
+    def _enqueue_playlist_downloads(self, payloads: list[dict]) -> list[str]:
+        task_ids: list[str] = []
+        for payload in payloads:
+            task = DownloadTask(payload, ffmpeg_manager=self.ffmpeg_manager)
+            name = payload.get("title") or payload.get("url")
+            task_ids.append(
+                self._execute_task(task, str(name), "download", payload["url"], self.queue_page)
+            )
+        if task_ids:
+            self.navigate_to_page("queue")
+        return task_ids
+
+    def open_batch_convert_dialog(self, files: Optional[list[str]] = None) -> None:
+        out_dir = ensure_dir(self.settings_manager.get_output_directory())
+        dialog = BatchConvertDialog(
+            files=files or [],
+            output_dir=str(out_dir),
+            parent=self,
+        )
+        dialog.queue_requested.connect(self._enqueue_batch_tasks)
+        self._open_dialogs.append(dialog)
+        dialog.finished.connect(
+            lambda _result, d=dialog: self._open_dialogs.remove(d) if d in self._open_dialogs else None
+        )
+        dialog.show()
+
+    def _enqueue_batch_tasks(self, items: list[dict]) -> list[str]:
+        task_ids: list[str] = []
+        for item in items:
+            task_type = item.get("task_type", "video")
+            settings = item.get("settings", {})
+            if task_type == "audio":
+                task: Task = AudioExtractTask(settings, ffmpeg_manager=self.ffmpeg_manager)
+            elif task_type == "gif":
+                task = GifCreateTask(settings, ffmpeg_manager=self.ffmpeg_manager)
+            else:
+                task = VideoConvertTask(settings, ffmpeg_manager=self.ffmpeg_manager)
+            task_ids.append(
+                self._execute_task(
+                    task,
+                    str(item.get("name") or Path(settings.get("output_path", "")).name),
+                    task_type,
+                    str(item.get("source") or settings.get("input_path", "")),
+                    self.queue_page,
+                )
+            )
+        if task_ids:
+            self.navigate_to_page("queue")
+        return task_ids
 
     def _on_url_download_completed(self, file_path: str, target_tab: str) -> None:
         """다운로드 완료 시 타겟 페이지로 전환 및 미디어 로드."""
@@ -674,10 +745,16 @@ class MainWindow(QMainWindow):
         event.ignore()
 
     def dropEvent(self, event: QDropEvent) -> None:
-        for url in event.mimeData().urls():
-            if url.isLocalFile():
-                file_path = url.toLocalFile()
-                self.load_local_media(file_path)
-                event.acceptProposedAction()
-                return
-        event.ignore()
+        local_files = [
+            url.toLocalFile()
+            for url in event.mimeData().urls()
+            if url.isLocalFile()
+        ]
+        if not local_files:
+            event.ignore()
+            return
+        if len(local_files) == 1:
+            self.load_local_media(local_files[0])
+        else:
+            self.open_batch_convert_dialog(local_files)
+        event.acceptProposedAction()

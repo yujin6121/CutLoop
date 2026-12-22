@@ -41,6 +41,16 @@ class OnlineVideoInfo:
     description: str = ""
 
 
+@dataclass
+class PlaylistEntry:
+    """재생목록 내 개별 항목 메타데이터."""
+    url: str
+    title: str
+    duration: float = 0.0
+    index: int = 0
+    video_id: str = ""
+
+
 class DownloadCancelledException(Exception):
     """다운로드가 사용자에 의해 취소되었을 때 발생하는 예외."""
 
@@ -110,6 +120,60 @@ class YtDlpDownloader:
             available_resolutions=sorted_res,
             description=data.get("description", "")[:200],
         )
+
+    def extract_playlist_info(self, url: str) -> tuple[str, list[PlaylistEntry]]:
+        """재생목록 URL에서 제목과 항목 목록을 빠르게 조회한다 (extract_flat)."""
+        url_clean = url.strip()
+        if not url_clean:
+            raise ValueError("URL이 비어 있습니다.")
+
+        ydl_opts = {
+            **self._ffmpeg_options(),
+            "quiet": True,
+            "no_warnings": True,
+            "skip_download": True,
+            "extract_flat": "in_playlist",
+            "no_playlist": False,
+        }
+
+        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            try:
+                data = ydl.extract_info(url_clean, download=False)
+            except Exception as e:
+                raise RuntimeError(f"재생목록 정보를 가져오지 못했습니다: {e}") from e
+
+        if not data:
+            raise RuntimeError("재생목록 데이터가 비어 있습니다.")
+
+        playlist_title = data.get("title") or "재생목록"
+        raw_entries = data.get("entries") or []
+        entries: list[PlaylistEntry] = []
+
+        for idx, raw in enumerate(raw_entries, start=1):
+            if not raw:
+                continue
+            vid = str(raw.get("id") or "")
+            entry_url = raw.get("url") or ""
+            if entry_url and not entry_url.startswith(("http://", "https://")):
+                entry_url = f"https://www.youtube.com/watch?v={entry_url}"
+            elif not entry_url and vid:
+                entry_url = f"https://www.youtube.com/watch?v={vid}"
+            if not entry_url:
+                continue
+            title = raw.get("title") or f"영상 {idx}"
+            if title in ("[Deleted video]", "[Private video]"):
+                continue
+            entries.append(
+                PlaylistEntry(
+                    url=entry_url,
+                    title=title,
+                    duration=float(raw.get("duration") or 0.0),
+                    index=idx,
+                    video_id=vid,
+                )
+            )
+
+        return playlist_title, entries
 
     def download_video(
         self,

@@ -26,6 +26,8 @@ class DropZoneWidget(QFrame):
     """로컬 파일 드래그 앤 드롭 영역 위젯."""
 
     file_dropped = Signal(str)
+    files_dropped = Signal(list)
+    batch_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -57,22 +59,33 @@ class DropZoneWidget(QFrame):
 
         btn_row = QHBoxLayout()
         btn_row.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        btn_row.setSpacing(10)
         self.open_file_btn = QPushButton("파일 열기 (Browse)")
         self.open_file_btn.setProperty("primary", True)
         self.open_file_btn.setMinimumWidth(160)
         self.open_file_btn.clicked.connect(self._browse_file)
         btn_row.addWidget(self.open_file_btn)
+
+        self.batch_btn = QPushButton("일괄 변환 (Batch)")
+        self.batch_btn.setToolTip("여러 파일을 한 번에 변환 대기열에 추가합니다")
+        self.batch_btn.setMinimumWidth(140)
+        self.batch_btn.clicked.connect(self.batch_requested.emit)
+        btn_row.addWidget(self.batch_btn)
         layout.addLayout(btn_row)
 
     def _browse_file(self) -> None:
-        file_path, _ = QFileDialog.getOpenFileName(
+        file_paths, _ = QFileDialog.getOpenFileNames(
             self,
             "미디어 파일 열기",
             "",
             "미디어 파일 (*.mp4 *.mkv *.webm *.mov *.avi *.mp3 *.opus *.flac *.m4a *.wav);;모든 파일 (*.*)",
         )
-        if file_path:
-            self.file_dropped.emit(file_path)
+        if not file_paths:
+            return
+        if len(file_paths) == 1:
+            self.file_dropped.emit(file_paths[0])
+        else:
+            self.files_dropped.emit(file_paths)
 
     def _set_dragging(self, dragging: bool) -> None:
         """드래그 상태 동적 프로퍼티를 갱신하고 스타일을 다시 적용한다."""
@@ -96,13 +109,19 @@ class DropZoneWidget(QFrame):
 
     def dropEvent(self, event: QDropEvent) -> None:
         self._set_dragging(False)
-        for url in event.mimeData().urls():
-            if url.isLocalFile():
-                file_path = url.toLocalFile()
-                self.file_dropped.emit(file_path)
-                event.acceptProposedAction()
-                return
-        event.ignore()
+        local_files = [
+            url.toLocalFile()
+            for url in event.mimeData().urls()
+            if url.isLocalFile()
+        ]
+        if not local_files:
+            event.ignore()
+            return
+        if len(local_files) == 1:
+            self.file_dropped.emit(local_files[0])
+        else:
+            self.files_dropped.emit(local_files)
+        event.acceptProposedAction()
 
 
 class HomePage(QWidget):
@@ -110,6 +129,8 @@ class HomePage(QWidget):
 
     url_submitted = Signal(str, str)  # (url, target_tab)
     local_file_opened = Signal(str)  # file_path
+    local_files_opened = Signal(list)  # list[file_path]
+    batch_requested = Signal()
     navigate_requested = Signal(str)  # tab_id ('video', 'audio', 'gif', 'image')
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -159,6 +180,8 @@ class HomePage(QWidget):
         # Drop Zone (Local file)
         self.drop_zone = DropZoneWidget()
         self.drop_zone.file_dropped.connect(self._on_file_selected)
+        self.drop_zone.files_dropped.connect(self.local_files_opened.emit)
+        self.drop_zone.batch_requested.connect(self.batch_requested.emit)
         layout.addWidget(self.drop_zone)
 
         # Quick Navigation Cards
