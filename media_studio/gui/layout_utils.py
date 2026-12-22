@@ -1,0 +1,27 @@
+"""레이아웃 반응형 보정 유틸 (Layout Utils).
+
+Qt의 QComboBox는 기본적으로 "가장 긴 항목 텍스트"를 기준으로 최소 폭을
+잡아서, 항목이 길면 창을 줄일 때 설정 패널 내용이 잘리게 된다.
+이 모듈은 콤보박스가 최소 폭을 강제하지 않도록(필요 시 텍스트를 말줄임)
+일괄 조정한다.
+"""
+
+from PySide6.QtWidgets import QComboBox, QWidget
+
+# 콤보박스가 보장할 최소 글자 수 (이보다 좁아지면 텍스트는 말줄임)
+_MIN_CONTENTS_LENGTH = 8
+
+
+def make_combos_responsive(root: QWidget) -> None:
+    """root 하위의 모든 QComboBox가 창 최소 폭을 강제하지 않도록 조정한다."""
+    for combo in root.findChildren(QComboBox):
+        combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        if combo.minimumContentsLength() < _MIN_CONTENTS_LENGTH:
+            combo.setMinimumContentsLength(_MIN_CONTENTS_LENGTH)
+
+
+def make_responsive(root: QWidget) -> None:
+    """화면/다이얼로그 전체의 반응형 보정을 적용한다."""
+    make_combos_responsive(root)

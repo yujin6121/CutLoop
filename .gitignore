@@ -1,0 +1,27 @@
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+*.egg
+
+# 가상환경 및 데이터
+data/*.json
+data/downloads/*
+output/*
+tmp/*
+
+# OS 파일
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# 캐시 및 테스트 산출물
+.pytest_cache/
+.ruff_cache/
+temp_downloads_test/
+Media Studio/
+_test_video.mp4

@@ -1,0 +1,80 @@
+"""경로 관련 유틸리티."""
+
+import os
+import shutil
+from pathlib import Path
+from typing import Optional, Union
+
+
+def ensure_dir(p: Optional[Path] = None) -> Path:
+    """디렉터리를 보장하고 Path 객체를 반환한다."""
+    if p is None:
+        return Path(".")
+    p = Path(p)
+    p.mkdir(parents=True, exist_ok=True)
+    return p
+
+
+def resolve_directory(
+    path: Optional[Union[str, Path]],
+    default: Union[str, Path] = "CutLoop",
+) -> Path:
+    """사용자 설정 경로를 절대 경로로 변환한다.
+
+    빈 값이면 default를 사용하고, 상대 경로는 현재 작업 디렉터리 기준으로
+    해석한다. 디렉터리 자체는 만들지 않는다.
+    """
+    raw = str(path).strip() if path is not None else ""
+    if not raw:
+        raw = str(default)
+    p = Path(os.path.expandvars(raw)).expanduser()
+    if not p.is_absolute():
+        p = Path.cwd() / p
+    return p
+
+
+def unique_path(
+    path: Path,
+    source: Optional[Path] = None,
+    same_path_suffix: str = "_converted",
+) -> Path:
+    """기존 파일/폴더와 겹치지 않는 경로를 만든다.
+
+    source와 같은 경로가 되면 same_path_suffix를 붙이고(예: 입력 MP3를
+    같은 이름으로 덮어쓰는 문제 방지), 이미 존재하면 _1, _2 ...를 붙인다.
+    """
+    p = Path(path)
+    if source is not None:
+        try:
+            if p.resolve() == Path(source).resolve():
+                p = p.with_name(f"{p.stem}{same_path_suffix}{p.suffix}")
+        except OSError:
+            pass
+
+    if not p.exists():
+        return p
+
+    for index in range(1, 10_000):
+        candidate = p.with_name(f"{p.stem}_{index}{p.suffix}")
+        if not candidate.exists():
+            return candidate
+    return p
+
+
+def find_program(name: str, extra_paths: Optional[list[str]] = None) -> Optional[str]:
+    """실행 파일 이름을 PATH에서 찾는다."""
+    exe_name = name + (".exe" if os.name == "nt" else "")
+    found = shutil.which(exe_name)
+    if found:
+        return found
+    if extra_paths:
+        for extra in extra_paths:
+            candidate = Path(extra) / exe_name
+            if candidate.exists():
+                return str(candidate)
+    return None
+
+
+def exe_ext() -> str:
+    """현재 플랫폼의 실행 파일 확장자를 반환한다."""
+    return ".exe" if os.name == "nt" else ""

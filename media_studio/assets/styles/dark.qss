@@ -1,0 +1,574 @@
+/* CutLoop Dark Theme */
+
+QMainWindow, QWidget {
+    background-color: #18181b;
+    color: #f4f4f5;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+}
+
+QToolTip {
+    background-color: #27272a;
+    color: #f4f4f5;
+    border: 1px solid #52525b;
+    padding: 6px 8px;
+}
+
+QScrollArea {
+    background: transparent;
+}
+
+/* Sidebar */
+#sidebarWidget {
+    background-color: #121215;
+    border-right: 1px solid #27272a;
+    min-width: 220px;
+    max-width: 220px;
+}
+
+#sidebarHeader {
+    padding: 18px 16px 12px 16px;
+}
+
+#appLogoTitle {
+    font-size: 18px;
+    font-weight: bold;
+    color: #ffffff;
+}
+
+#appSubtitle {
+    font-size: 11px;
+    color: #71717a;
+    margin-top: 2px;
+}
+
+#sidebarNavButton {
+    background-color: transparent;
+    color: #a1a1aa;
+    text-align: left;
+    padding: 10px 16px;
+    border: none;
+    border-radius: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    margin: 2px 10px;
+}
+
+#sidebarNavButton:hover {
+    background-color: #27272a;
+    color: #ffffff;
+}
+
+#sidebarNavButton:checked, #sidebarNavButton[active="true"] {
+    background-color: #2563eb;
+    color: #ffffff;
+    font-weight: 600;
+}
+
+/* Cards & Panels */
+QGroupBox, .card-panel {
+    background-color: #202024;
+    border: 1px solid #2e2e34;
+    border-radius: 8px;
+    margin-top: 16px;
+    padding: 16px;
+    font-size: 13px;
+    font-weight: 600;
+    color: #e4e4e7;
+}
+
+QGroupBox::title {
+    subcontrol-origin: margin;
+    subcontrol-position: top left;
+    padding: 0 8px;
+    color: #93c5fd;
+    font-size: 13px;
+    font-weight: bold;
+}
+
+/* Common Buttons */
+QPushButton {
+    background-color: #27272a;
+    color: #f4f4f5;
+    border: 1px solid #3f3f46;
+    border-radius: 6px;
+    padding: 7px 14px;
+    font-weight: 500;
+    min-height: 20px;
+}
+
+QPushButton:hover {
+    background-color: #3f3f46;
+    border-color: #52525b;
+}
+
+QPushButton:pressed {
+    background-color: #18181b;
+}
+
+QPushButton:focus, QComboBox:focus, QLineEdit:focus, QTextEdit:focus,
+QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus,
+QSlider:focus, QTableWidget:focus {
+    border-color: #60a5fa;
+}
+
+QPushButton:focus {
+    outline: 2px solid #3b82f6;
+    outline-offset: 1px;
+}
+
+QPushButton:disabled {
+    background-color: #1f1f23;
+    color: #52525b;
+    border-color: #27272a;
+}
+
+/* Primary Action Button */
+QPushButton[primary="true"], #primaryButton {
+    background-color: #2563eb;
+    color: #ffffff;
+    border: 1px solid #3b82f6;
+    font-weight: 600;
+}
+
+QPushButton[primary="true"]:hover, #primaryButton:hover {
+    background-color: #1d4ed8;
+    border-color: #2563eb;
+}
+
+QPushButton[primary="true"]:pressed, #primaryButton:pressed {
+    background-color: #1e40af;
+}
+
+/* Success Button */
+QPushButton[success="true"] {
+    background-color: #059669;
+    color: #ffffff;
+    border: 1px solid #10b981;
+}
+
+QPushButton[success="true"]:hover {
+    background-color: #047857;
+}
+
+/* Danger Button */
+QPushButton[danger="true"] {
+    background-color: #dc2626;
+    color: #ffffff;
+    border: 1px solid #ef4444;
+}
+
+QPushButton[danger="true"]:hover {
+    background-color: #b91c1c;
+}
+
+/* Text Inputs */
+QLineEdit, QTextEdit, QPlainTextEdit {
+    background-color: #141417;
+    color: #f4f4f5;
+    border: 1px solid #3f3f46;
+    border-radius: 6px;
+    padding: 6px 10px;
+    selection-background-color: #2563eb;
+    selection-color: #ffffff;
+}
+
+QLineEdit:focus, QTextEdit:focus, QPlainTextEdit:focus {
+    border: 1px solid #3b82f6;
+    background-color: #18181c;
+}
+
+QLineEdit:disabled, QTextEdit:disabled {
+    background-color: #1b1b1e;
+    color: #52525b;
+    border-color: #27272a;
+}
+
+/* ComboBox */
+QComboBox {
+    background-color: #202024;
+    color: #f4f4f5;
+    border: 1px solid #3f3f46;
+    border-radius: 6px;
+    padding: 6px 10px;
+    min-height: 20px;
+}
+
+QComboBox:hover {
+    border-color: #52525b;
+}
+
+QComboBox:focus {
+    border-color: #3b82f6;
+}
+
+QComboBox::drop-down {
+    subcontrol-origin: padding;
+    subcontrol-position: top right;
+    width: 24px;
+    border-left: 1px solid #2e2e34;
+}
+
+QComboBox QAbstractItemView {
+    background-color: #202024;
+    color: #f4f4f5;
+    border: 1px solid #3f3f46;
+    selection-background-color: #2563eb;
+    selection-color: #ffffff;
+    outline: none;
+    padding: 4px;
+}
+
+/* SpinBox */
+QSpinBox, QDoubleSpinBox {
+    background-color: #141417;
+    color: #f4f4f5;
+    border: 1px solid #3f3f46;
+    border-radius: 6px;
+    padding: 6px 10px;
+}
+
+QSpinBox:focus, QDoubleSpinBox:focus {
+    border-color: #3b82f6;
+}
+
+/* Sliders */
+QSlider::groove:horizontal {
+    border: none;
+    height: 6px;
+    background: #27272a;
+    border-radius: 3px;
+}
+
+QSlider::sub-page:horizontal {
+    background: #2563eb;
+    border-radius: 3px;
+}
+
+QSlider::handle:horizontal {
+    background: #ffffff;
+    border: 2px solid #2563eb;
+    width: 14px;
+    margin-top: -4px;
+    margin-bottom: -4px;
+    border-radius: 7px;
+}
+
+QSlider::handle:horizontal:hover {
+    background: #93c5fd;
+    border-color: #1d4ed8;
+}
+
+/* Progress Bar */
+QProgressBar {
+    background-color: #202024;
+    border: 1px solid #2e2e34;
+    border-radius: 6px;
+    height: 16px;
+    text-align: center;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: bold;
+}
+
+QProgressBar::chunk {
+    background-color: #2563eb;
+    border-radius: 5px;
+}
+
+/* Table Widget */
+QTableWidget {
+    background-color: #18181c;
+    border: 1px solid #2e2e34;
+    gridline-color: #27272a;
+    border-radius: 6px;
+    color: #f4f4f5;
+    alternate-background-color: #1c1c21;
+}
+
+QTableWidget::item {
+    padding: 8px;
+    border-bottom: 1px solid #27272a;
+}
+
+QTableWidget::item:hover {
+    background-color: #272730;
+}
+
+QTableWidget::item:selected {
+    background-color: #1e3a8a;
+    color: #ffffff;
+}
+
+QHeaderView::section {
+    background-color: #202024;
+    color: #a1a1aa;
+    padding: 8px;
+    border: none;
+    border-bottom: 1px solid #2e2e34;
+    font-weight: 600;
+}
+
+QStatusBar {
+    background-color: #121215;
+    color: #a1a1aa;
+    border-top: 1px solid #27272a;
+}
+
+QStatusBar::item {
+    border: none;
+}
+
+/* ScrollBar */
+QScrollBar:vertical {
+    border: none;
+    background: #18181b;
+    width: 8px;
+    margin: 0px;
+}
+
+QScrollBar::handle:vertical {
+    background: #3f3f46;
+    min-height: 20px;
+    border-radius: 4px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #52525b;
+}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
+    height: 0px;
+}
+
+/* Labels */
+QLabel {
+    color: #e4e4e7;
+}
+
+#sectionTitle {
+    font-size: 16px;
+    font-weight: bold;
+    color: #ffffff;
+    margin-bottom: 4px;
+}
+
+#sectionDescription {
+    font-size: 12px;
+    color: #a1a1aa;
+    margin-bottom: 12px;
+}
+
+/* 페이지 하단 상태 라벨 (video/audio/gif/image page status_label) */
+#pageStatusLabel {
+    font-size: 12px;
+    color: #a1a1aa;
+}
+
+/* 폼 항목 아래 보조 설명 (gif page fps/size hint) */
+#fieldHint {
+    font-size: 11px;
+    color: #a1a1aa;
+}
+
+/* GIF 페이지: 변환 완료 결과 미리보기 카드 (QMovie 인라인 프리뷰) */
+#gifResultFrame {
+    background-color: #202024;
+    border: 1px solid #2e2e34;
+    border-radius: 8px;
+    padding: 12px;
+}
+
+#gifResultPreview {
+    background-color: transparent;
+    color: #a1a1aa;
+    font-size: 11px;
+    max-height: 180px;
+}
+
+#statusBadgeSuccess {
+    color: #34d399;
+    font-weight: bold;
+}
+
+#statusBadgeWarning {
+    color: #fbbf24;
+    font-weight: bold;
+}
+
+#statusBadgeError {
+    color: #f87171;
+    font-weight: bold;
+}
+
+/* ===== Home Page ===== */
+
+#homeTitle {
+    font-size: 22px;
+    font-weight: bold;
+    color: #ffffff;
+}
+
+/* Drop zone (drag & drop area). `dragging` property toggles during drags. */
+#dropZone {
+    background-color: #1e1e24;
+    border: 2px dashed #3f3f46;
+    border-radius: 12px;
+    padding: 30px;
+}
+
+#dropZone:hover {
+    background-color: #23232c;
+    border-color: #3b82f6;
+}
+
+#dropZone[dragging="true"] {
+    background-color: #1e293b;
+    border: 2px dashed #60a5fa;
+}
+
+#dropZoneIcon {
+    font-size: 36px;
+}
+
+#dropZoneTitle {
+    font-size: 15px;
+    font-weight: 600;
+    color: #f4f4f5;
+}
+
+#dropZoneSubtitle {
+    font-size: 12px;
+    color: #71717a;
+}
+
+/* Quick navigation cards */
+#quickNavCard {
+    background-color: #1e1e24;
+    border: 1px solid #2e2e34;
+    border-radius: 8px;
+    padding: 16px;
+    text-align: left;
+    font-size: 13px;
+    color: #e4e4e7;
+}
+
+#quickNavCard:hover {
+    background-color: #272730;
+    border-color: #3b82f6;
+}
+
+/* ===== Timeline Panel ===== */
+
+#timelinePanel {
+    background-color: #1e1e24;
+    border: 1px solid #2e2e34;
+    border-radius: 6px;
+    padding: 10px;
+}
+
+#timelineTitle {
+    font-weight: bold;
+    color: #f4f4f5;
+}
+
+#timelineDurationInfo {
+    color: #93c5fd;
+    font-weight: bold;
+}
+
+/* ===== Preview Panel ===== */
+
+#previewVideoContainer {
+    background-color: #0c0c0e;
+    border-radius: 8px;
+}
+
+#previewPlaceholder {
+    color: #71717a;
+    font-size: 14px;
+}
+
+#previewTimeLabel {
+    color: #a1a1aa;
+    font-family: monospace;
+}
+
+#previewVolumeLabel {
+    color: #a1a1aa;
+}
+
+#previewInfoFrame {
+    background-color: #1a1a1e;
+    border: 1px solid #27272a;
+    border-radius: 6px;
+    padding: 6px;
+}
+
+#previewInfoTitle {
+    font-weight: 600;
+    color: #f4f4f5;
+}
+
+#previewInfoMeta {
+    color: #93c5fd;
+}
+
+/* ===== URL Download Dialog ===== */
+
+#urlDialogHeader {
+    color: #93c5fd;
+    font-size: 11px;
+}
+
+#urlDialogInfoFrame {
+    background-color: #202024;
+    border: 1px solid #2e2e34;
+    border-radius: 8px;
+    padding: 12px;
+}
+
+#urlDialogThumb {
+    background-color: #121215;
+    border-radius: 6px;
+    color: #71717a;
+}
+
+#urlDialogTitle {
+    font-size: 14px;
+    font-weight: bold;
+    color: #ffffff;
+}
+
+#urlDialogMeta {
+    color: #a1a1aa;
+    font-size: 12px;
+}
+
+#urlDialogDuration {
+    color: #60a5fa;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+/* `state` property: "loading" | "info" | "success" | "error" */
+#urlDialogStatus {
+    font-size: 12px;
+    color: #a1a1aa;
+}
+
+#urlDialogStatus[state="loading"] {
+    color: #fbbf24;
+}
+
+#urlDialogStatus[state="info"] {
+    color: #60a5fa;
+}
+
+#urlDialogStatus[state="success"] {
+    color: #34d399;
+}
+
+#urlDialogStatus[state="error"] {
+    color: #f87171;
+}

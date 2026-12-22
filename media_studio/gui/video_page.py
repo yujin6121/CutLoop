@@ -1,0 +1,388 @@
+"""비디오 작업 화면 (Video Page).
+
+MP4 동영상 다운로드, 해상도 및 코덱 변환, 구간 추출을 담당한다.
+"""
+
+from pathlib import Path
+import os
+import subprocess
+import sys
+from typing import Optional
+
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QComboBox,
+    QCheckBox,
+    QFileDialog,
+    QFormLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMessageBox,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from media_studio.gui.preview_panel import PreviewPanel
+from media_studio.gui.timeline_panel import TimelinePanel
+from media_studio.config.settings_manager import SettingsManager
+from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.utils.path_utils import resolve_directory, unique_path
+from media_studio.media_info.ffprobe import MediaInfo
+
+
+class VideoPage(QWidget):
+    """비디오 변환 및 다운로드 화면."""
+
+    convert_requested = Signal(dict)
+    url_download_requested = Signal(str)
+
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        settings_manager: Optional[SettingsManager] = None,
+        ffmpeg_manager: Optional[FFmpegManager] = None,
+    ) -> None:
+        super().__init__(parent)
+        self.settings_manager = settings_manager or SettingsManager()
+        self.ffmpeg_manager = ffmpeg_manager or FFmpegManager()
+        self.current_media_path: Optional[str] = None
+        self.last_output_path: Optional[str] = None
+        self._init_ui()
+        self.apply_settings(self.settings_manager.get_all())
+
+    def _init_ui(self) -> None:
+        main_layout = QHBoxLayout(self)
+        main_layout.setContentsMargins(16, 16, 16, 16)
+        main_layout.setSpacing(16)
+
+        # Left Column: Preview & Timeline
+        left_widget = QWidget()
+        left_layout = QVBoxLayout(left_widget)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(12)
+
+        # File Bar
+        file_bar = QHBoxLayout()
+        self.file_path_edit = QLineEdit()
+        self.file_path_edit.setPlaceholderText("로컬 영상 파일 경로 또는 YouTube URL")
+        self.file_path_edit.returnPressed.connect(self._on_file_path_return)
+        file_bar.addWidget(self.file_path_edit, stretch=1)
+
+        self.browse_btn = QPushButton("파일 선택")
+        self.browse_btn.clicked.connect(self._browse_file)
+        file_bar.addWidget(self.browse_btn)
+
+        self.url_btn = QPushButton("URL 다운로드")
+        self.url_btn.clicked.connect(self._on_url_btn_clicked)
+        file_bar.addWidget(self.url_btn)
+        left_layout.addLayout(file_bar)
+
+        # Preview
+        self.preview_panel = PreviewPanel(ffmpeg_manager=self.ffmpeg_manager)
+        self.preview_panel.position_changed.connect(self._on_preview_position_changed)
+        self.preview_panel.duration_changed.connect(self._on_preview_duration_changed)
+        self.preview_panel.media_loaded.connect(self._on_media_loaded)
+        left_layout.addWidget(self.preview_panel, stretch=1)
+
+        # Timeline Trimming
+        self.timeline_panel = TimelinePanel()
+        self.timeline_panel.preview_requested.connect(self._on_timeline_preview_requested)
+        left_layout.addWidget(self.timeline_panel)
+
+        main_layout.addWidget(left_widget, stretch=5)
+
+        # Right Column: Settings & Actions (반응형: 창 크기에 따라 폭 조절, 내용 잘림 없음)
+        right_scroll = QScrollArea()
+        right_scroll.setWidgetResizable(True)
+        right_scroll.setMinimumWidth(260)
+        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        right_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        right_widget = QWidget()
+        right_widget.setMinimumWidth(0)
+        right_layout = QVBoxLayout(right_widget)
+        right_layout.setContentsMargins(8, 0, 8, 0)
+        right_layout.setSpacing(14)
+
+        # Settings Group
+        settings_group = QGroupBox("동영상 출력 설정")
+        settings_form = QFormLayout(settings_group)
+        self.settings_form = settings_form
+        settings_form.setSpacing(10)
+        settings_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        settings_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+
+        self.format_combo = QComboBox()
+        self.format_combo.addItems(["MP4", "MKV", "WEBM"])
+        self.format_combo.currentTextChanged.connect(self._on_format_changed)
+        settings_form.addRow("출력 컨테이너:", self.format_combo)
+
+        self.codec_combo = QComboBox()
+        self.codec_combo.addItems([
+            "H.264 (호환성 최우선)",
+            "H.265 / HEVC (고효율)",
+            "VP9 (WEBM 전용)",
+        ])
+        settings_form.addRow("비디오 코덱:", self.codec_combo)
+
+        self.resolution_combo = QComboBox()
+        self.resolution_combo.addItems(["원본 유지", "2160p (4K)", "1440p (2K)", "1080p (FHD)", "720p (HD)", "480p (SD)", "360p"])
+        settings_form.addRow("출력 해상도:", self.resolution_combo)
+
+        self.quality_combo = QComboBox()
+        self.quality_combo.addItems(["CRF 18 (고화질)", "CRF 23 (표준 균형)", "CRF 28 (저용량)", "사용자 비트레이트"])
+        settings_form.addRow("품질 / CRF:", self.quality_combo)
+        self.bitrate_spin = QSpinBox()
+        self.bitrate_spin.setRange(100, 50000)
+        self.bitrate_spin.setValue(4000)
+        self.bitrate_spin.setSuffix(" kbps")
+        self.bitrate_spin.setEnabled(False)
+        self.bitrate_spin.setVisible(False)
+        self.quality_combo.currentTextChanged.connect(self._on_quality_changed)
+        settings_form.addRow("사용자 비트레이트:", self.bitrate_spin)
+        # "사용자 비트레이트" 선택 전에는 스핀박스와 "사용자 비트레이트:" 라벨을
+        # 포함한 폼 행 전체를 숨긴다.
+        self.settings_form.setRowVisible(self.bitrate_spin, False)
+
+        self.stream_copy_check = QCheckBox("무손실 빠른 구간 자르기 (-c copy)")
+        self.stream_copy_check.toggled.connect(self._on_stream_copy_changed)
+        settings_form.addRow(self.stream_copy_check)
+
+        self.audio_include_combo = QComboBox()
+        self.audio_include_combo.addItems(["영상 + 오디오 포함", "영상만 (음소거)", "오디오만 추출"])
+        self.audio_include_combo.currentTextChanged.connect(self._on_audio_include_changed)
+        settings_form.addRow("오디오 포함:", self.audio_include_combo)
+
+        right_layout.addWidget(settings_group)
+
+        # Output Path Group
+        output_group = QGroupBox("저장 위치")
+        output_layout = QVBoxLayout(output_group)
+        output_row = QHBoxLayout()
+        self.output_path_edit = QLineEdit()
+        self.output_path_edit.setMinimumWidth(0)
+        self.output_path_edit.setPlaceholderText("저장될 파일 경로")
+        output_row.addWidget(self.output_path_edit)
+
+        self.save_as_btn = QPushButton("경로...")
+        self.save_as_btn.clicked.connect(self._browse_save_as)
+        output_row.addWidget(self.save_as_btn)
+        output_layout.addLayout(output_row)
+        right_layout.addWidget(output_group)
+
+        # Progress / Status
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setValue(0)
+        self.progress_bar.setTextVisible(True)
+        right_layout.addWidget(self.progress_bar)
+
+        self.status_label = QLabel("대기 중")
+        self.status_label.setObjectName("pageStatusLabel")
+        right_layout.addWidget(self.status_label)
+        output_buttons = QHBoxLayout()
+        self.open_file_btn = QPushButton("파일 열기")
+        self.open_folder_btn = QPushButton("폴더 열기")
+        self.open_file_btn.setEnabled(False)
+        self.open_folder_btn.setEnabled(False)
+        self.open_file_btn.clicked.connect(self._open_output_file)
+        self.open_folder_btn.clicked.connect(self._open_output_folder)
+        output_buttons.addWidget(self.open_file_btn)
+        output_buttons.addWidget(self.open_folder_btn)
+        right_layout.addLayout(output_buttons)
+
+        # Action Buttons
+        self.convert_btn = QPushButton("동영상 변환 / 내보내기")
+        self.convert_btn.setProperty("primary", True)
+        self.convert_btn.setFixedHeight(40)
+        self.convert_btn.clicked.connect(self._on_convert_clicked)
+        right_layout.addWidget(self.convert_btn)
+
+        right_layout.addStretch()
+        right_scroll.setWidget(right_widget)
+        main_layout.addWidget(right_scroll, stretch=2)
+
+    def _on_file_path_return(self) -> None:
+        text = self.file_path_edit.text().strip()
+        if text.startswith("http://") or text.startswith("https://"):
+            self.url_download_requested.emit(text)
+        elif Path(text).exists():
+            self.load_media(text)
+
+    def _on_url_btn_clicked(self) -> None:
+        text = self.file_path_edit.text().strip()
+        self.url_download_requested.emit(text)
+
+    def apply_settings(self, settings: dict) -> None:
+        """프로그램 설정의 기본값을 화면에 반영한다."""
+        fmt = str(settings.get("default_video_format", "mp4")).strip().lower()
+        index = self.format_combo.findText(fmt.upper())
+        if index >= 0:
+            self.format_combo.setCurrentIndex(index)
+
+    def _selected_extension(self) -> str:
+        if hasattr(self, "audio_include_combo") and self.audio_include_combo.currentText() == "오디오만 추출":
+            return "." + str(self.settings_manager.get("default_audio_format", "mp3")).lower().lstrip(".")
+        return {
+            "MP4": ".mp4",
+            "MKV": ".mkv",
+            "WEBM": ".webm",
+        }.get(self.format_combo.currentText().upper(), ".mp4")
+
+    def _on_audio_include_changed(self, text: str) -> None:
+        current = self.output_path_edit.text().strip()
+        if current:
+            self.output_path_edit.setText(str(Path(current).with_suffix(self._selected_extension())))
+
+    def _on_quality_changed(self, text: str) -> None:
+        """품질 선택에 따라 사용자 비트레이트 행(라벨+스핀박스) 표시를 전환한다."""
+        show = "사용자 비트레이트" in text
+        copy = self.stream_copy_check.isChecked()
+        self.bitrate_spin.setVisible(show and not copy)
+        self.bitrate_spin.setEnabled(show and not copy)
+        self.settings_form.setRowVisible(self.bitrate_spin, show and not copy)
+
+    def _on_stream_copy_changed(self, checked: bool) -> None:
+        for control in (self.codec_combo, self.resolution_combo, self.quality_combo):
+            control.setEnabled(not checked)
+        show_bitrate = not checked and "사용자 비트레이트" in self.quality_combo.currentText()
+        self.bitrate_spin.setVisible(show_bitrate)
+        self.bitrate_spin.setEnabled(show_bitrate)
+        self.settings_form.setRowVisible(self.bitrate_spin, show_bitrate)
+
+    def set_completed_output(self, output_path: str) -> None:
+        self.last_output_path = output_path
+        exists = Path(output_path).exists()
+        self.open_file_btn.setEnabled(exists)
+        self.open_folder_btn.setEnabled(exists)
+
+    def _open_path(self, folder: bool = False) -> None:
+        if not self.last_output_path or not Path(self.last_output_path).exists():
+            return
+        path = Path(self.last_output_path)
+        target = path if path.is_dir() else (path.parent if folder else path)
+        if sys.platform == "darwin": subprocess.Popen(["open", str(target)])
+        elif os.name == "nt": os.startfile(str(target))
+        else: subprocess.Popen(["xdg-open", str(target)])
+
+    def _open_output_file(self) -> None:
+        self._open_path()
+
+    def _open_output_folder(self) -> None:
+        self._open_path(True)
+
+    def _on_format_changed(self, text: str) -> None:
+        """컨테이너 변경 시 저장 경로 확장자와 코덱을 맞춘다."""
+        is_webm = text.upper() == "WEBM"
+        if is_webm:
+            self.codec_combo.setCurrentText("VP9 (WEBM 전용)")
+        elif self.codec_combo.currentText().startswith("VP9"):
+            self.codec_combo.setCurrentText("H.264 (호환성 최우선)")
+
+        current = self.output_path_edit.text().strip()
+        if current:
+            self.output_path_edit.setText(str(Path(current).with_suffix(self._selected_extension())))
+
+    def load_media(self, file_path: str) -> None:
+        """미디어 파일을 불러온다."""
+        self.current_media_path = file_path
+        self.file_path_edit.setText(file_path)
+        self.preview_panel.load_media(file_path)
+
+        p = Path(file_path)
+        out_dir = resolve_directory(self.settings_manager.get("default_output_directory"))
+        default_out = unique_path(
+            out_dir / f"{p.stem}_converted{self._selected_extension()}",
+            source=p,
+        )
+        self.output_path_edit.setText(str(default_out))
+
+    def _browse_file(self) -> None:
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "동영상 파일 선택",
+            "",
+            "동영상 파일 (*.mp4 *.mkv *.webm *.mov *.avi);;모든 파일 (*.*)",
+        )
+        if file_path:
+            self.load_media(file_path)
+
+    def _browse_save_as(self) -> None:
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "저장 파일 지정",
+            self.output_path_edit.text() or "output.mp4",
+            "동영상 파일 (*.mp4 *.mkv *.webm);;모든 파일 (*.*)",
+        )
+        if file_path:
+            self.output_path_edit.setText(file_path)
+
+    def _on_preview_position_changed(self, pos_sec: float) -> None:
+        self.timeline_panel.update_current_position(pos_sec)
+
+    def _on_preview_duration_changed(self, dur_sec: float) -> None:
+        self.timeline_panel.set_duration(dur_sec)
+
+    def _on_media_loaded(self, path: str, info: MediaInfo) -> None:
+        if info and info.duration:
+            self.timeline_panel.set_duration(info.duration)
+
+    def _on_timeline_preview_requested(self, start: float, end: float) -> None:
+        self.preview_panel.play_range(start, end, loop=True)
+
+    def _on_convert_clicked(self) -> None:
+        if not self.file_path_edit.text().strip():
+            QMessageBox.warning(self, "경고", "변환할 동영상 파일이나 URL을 지정해주세요.")
+            return
+
+        out_path = self.output_path_edit.text().strip()
+        if not out_path:
+            QMessageBox.warning(self, "경고", "저장할 파일 경로를 지정해주세요.")
+            return
+
+        expected_ext = self._selected_extension()
+        if Path(out_path).suffix.lower() != expected_ext:
+            out_path = str(Path(out_path).with_suffix(expected_ext))
+            self.output_path_edit.setText(out_path)
+
+        start_sec, end_sec = self.timeline_panel.get_range()
+        codec_text = self.codec_combo.currentText()
+        if "VP9" in codec_text or self.format_combo.currentText().upper() == "WEBM":
+            codec = "libvpx-vp9"
+        elif "H.265" in codec_text:
+            codec = "libx265"
+        else:
+            codec = "libx264"
+        res = self.resolution_combo.currentText()
+        q_text = self.quality_combo.currentText()
+        crf = 23
+        if "18" in q_text:
+            crf = 18
+        elif "28" in q_text:
+            crf = 28
+
+        inc_audio = "영상만" not in self.audio_include_combo.currentText()
+
+        audio_only = self.audio_include_combo.currentText() == "오디오만 추출"
+        settings = {
+            "type": "audio" if audio_only else "video",
+            "input_path": self.file_path_edit.text().strip(),
+            "output_path": out_path,
+            "format": self.format_combo.currentText().lower(),
+            "video_codec": codec,
+            "crf": crf,
+            "bitrate": f"{self.bitrate_spin.value()}k" if "사용자 비트레이트" in q_text else None,
+            "resolution": res,
+            "include_audio": True if audio_only else inc_audio,
+            "start_time": start_sec if start_sec > 0 else None,
+            "end_time": end_sec if (self.preview_panel.get_duration_seconds() > 0 and end_sec < self.preview_panel.get_duration_seconds()) else None,
+            "stream_copy": self.stream_copy_check.isChecked(),
+        }
+        if audio_only:
+            settings["format"] = str(self.settings_manager.get("default_audio_format", "mp3")).lower()
+        self.convert_requested.emit(settings)

@@ -1,0 +1,683 @@
+"""CutLoop 메인 윈도우.
+
+사이드바 네비게이션, QStackedWidget 페이지 전환, 다크 테마 적용,
+드래그 앤 드롭 및 백그라운드 미디어 처리 작업/이력 연동을 총괄한다.
+"""
+
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional
+import uuid
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QDragEnterEvent, QDropEvent
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QMessageBox,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from media_studio.config.settings_manager import SettingsManager
+from media_studio.gui.audio_page import AudioPage
+from media_studio.gui.gif_page import GifPage
+from media_studio.gui.history_page import HistoryPage
+from media_studio.gui.home_page import HomePage
+from media_studio.gui.image_page import ImagePage
+from media_studio.gui.layout_utils import make_responsive
+from media_studio.gui.queue_page import QueuePage
+from media_studio.gui.settings_page import SettingsPage
+from media_studio.gui.styles import apply_theme
+from media_studio.gui.url_download_dialog import UrlDownloadDialog
+from media_studio.gui.video_page import VideoPage
+from media_studio.history.history_manager import HistoryManager
+from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.tasks.media_tasks import (
+    AudioExtractTask,
+    DownloadTask,
+    GifCreateTask,
+    ImageCaptureTask,
+    VideoConvertTask,
+)
+from media_studio.tasks.task import Task
+from media_studio.tasks.task_worker import TaskWorker
+from media_studio.utils.path_utils import ensure_dir
+from media_studio.utils.validators import is_valid_url
+
+
+@dataclass
+class PendingTask:
+    """최대 동시 작업 수 제한으로 대기 중인 작업."""
+
+    task: Task
+    task_name: str
+    task_type: str
+    source: str
+    page_widget: QWidget
+    task_id: str
+
+
+class MainWindow(QMainWindow):
+    """CutLoop 통합 메인 윈도우."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("CutLoop")
+        self.resize(1280, 860)
+        self.setMinimumSize(960, 640)
+        self.setAcceptDrops(True)
+
+        # Core services
+        self.settings_manager = SettingsManager()
+        self.ffmpeg_manager = FFmpegManager(
+            custom_ffmpeg_path=self.settings_manager.get("ffmpeg_path") or None,
+            custom_ffprobe_path=self.settings_manager.get("ffprobe_path") or None,
+        )
+        self.history_manager = HistoryManager()
+        self.active_workers: dict[str, TaskWorker] = {}
+        self._pending_tasks: dict[str, PendingTask] = {}
+        self._task_meta: dict[str, dict] = {}
+        self._open_dialogs = []
+
+        self._init_ui()
+        self._apply_initial_theme()
+        self._load_saved_history()
+        self.statusBar().showMessage("준비됨")
+
+    def _init_ui(self) -> None:
+        central_widget = QWidget()
+        self.setCentralWidget(central_widget)
+        main_layout = QHBoxLayout(central_widget)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
+
+        # 1. 사이드바
+        self.sidebar = QFrame()
+        self.sidebar.setObjectName("sidebarWidget")
+        sidebar_layout = QVBoxLayout(self.sidebar)
+        sidebar_layout.setContentsMargins(0, 0, 0, 16)
+        sidebar_layout.setSpacing(4)
+
+        header_widget = QWidget()
+        header_widget.setObjectName("sidebarHeader")
+        header_layout = QVBoxLayout(header_widget)
+        header_layout.setContentsMargins(16, 18, 16, 12)
+        header_layout.setSpacing(2)
+
+        logo_label = QLabel("CutLoop")
+        logo_label.setObjectName("appLogoTitle")
+        subtitle_label = QLabel("통합 미디어 변환 도구")
+        subtitle_label.setObjectName("appSubtitle")
+        header_layout.addWidget(logo_label)
+        header_layout.addWidget(subtitle_label)
+        sidebar_layout.addWidget(header_widget)
+
+        # Navigation Buttons Group
+        self.nav_group = QButtonGroup(self)
+        self.nav_group.setExclusive(True)
+
+        self.nav_buttons: dict[str, QPushButton] = {}
+        nav_items = [
+            ("home", "🏠  홈 (Home)"),
+            ("video", "🎬  동영상 (Video)"),
+            ("audio", "🎵  오디오 (Audio)"),
+            ("gif", "🎞  GIF 제작 (GIF)"),
+            ("image", "📷  이미지 캡처 (Image)"),
+            ("queue", "📋  작업 대기열 (Queue)"),
+            ("history", "📜  작업 기록 (History)"),
+            ("settings", "⚙  프로그램 설정 (Settings)"),
+        ]
+
+        for idx, (page_id, label_text) in enumerate(nav_items):
+            btn = QPushButton(label_text)
+            btn.setObjectName("sidebarNavButton")
+            btn.setCheckable(True)
+            if idx == 0:
+                btn.setChecked(True)
+            self.nav_group.addButton(btn, idx)
+            self.nav_buttons[page_id] = btn
+            sidebar_layout.addWidget(btn)
+
+            if page_id == "history":
+                sidebar_layout.addStretch()
+
+        self.nav_group.idClicked.connect(self._on_nav_button_clicked)
+        main_layout.addWidget(self.sidebar)
+
+        # 2. 메인 스택 위젯
+        self.stack = QStackedWidget()
+        self.home_page = HomePage()
+        self.video_page = VideoPage(
+            settings_manager=self.settings_manager,
+            ffmpeg_manager=self.ffmpeg_manager,
+        )
+        self.audio_page = AudioPage(
+            settings_manager=self.settings_manager,
+            ffmpeg_manager=self.ffmpeg_manager,
+        )
+        self.gif_page = GifPage(
+            settings_manager=self.settings_manager,
+            ffmpeg_manager=self.ffmpeg_manager,
+        )
+        self.image_page = ImagePage(
+            settings_manager=self.settings_manager,
+            ffmpeg_manager=self.ffmpeg_manager,
+        )
+        self.queue_page = QueuePage()
+        self.history_page = HistoryPage()
+        self.settings_page = SettingsPage(
+            settings_manager=self.settings_manager,
+            ffmpeg_manager=self.ffmpeg_manager,
+        )
+
+        self.pages = [
+            self.home_page,
+            self.video_page,
+            self.audio_page,
+            self.gif_page,
+            self.image_page,
+            self.queue_page,
+            self.history_page,
+            self.settings_page,
+        ]
+
+        for page in self.pages:
+            # 콤보박스가 긴 항목 텍스트로 창 최소 폭을 강제하지 않도록 보정
+            make_responsive(page)
+            self.stack.addWidget(page)
+
+        main_layout.addWidget(self.stack, stretch=1)
+        self.stack.currentChanged.connect(
+            lambda index: self.statusBar().showMessage(
+                f"{self.nav_group.button(index).text().replace('🏠  ', '').replace('🎬  ', '').replace('🎵  ', '').replace('🎞  ', '').replace('📷  ', '').replace('📋  ', '').replace('📜  ', '').replace('⚙  ', '')} 화면"
+                if self.nav_group.button(index)
+                else "준비됨"
+            )
+        )
+
+        self._wire_signals()
+
+    def _wire_signals(self) -> None:
+        self.home_page.navigate_requested.connect(self.navigate_to_page)
+        self.home_page.url_submitted.connect(self._handle_url_submitted)
+        self.home_page.local_file_opened.connect(self.load_local_media)
+
+        self.settings_page.settings_updated.connect(self._on_settings_updated)
+
+        # Worker tasks
+        self.video_page.convert_requested.connect(self._start_video_task)
+        self.audio_page.convert_requested.connect(self._start_audio_task)
+        self.gif_page.convert_requested.connect(self._start_gif_task)
+        self.image_page.capture_requested.connect(self._start_image_task)
+
+        # URL download requests from pages
+        self.video_page.url_download_requested.connect(lambda u: self.open_url_download_dialog(u, "video"))
+        self.audio_page.url_download_requested.connect(lambda u: self.open_url_download_dialog(u, "audio"))
+        self.gif_page.url_download_requested.connect(lambda u: self.open_url_download_dialog(u, "gif"))
+        self.image_page.url_download_requested.connect(lambda u: self.open_url_download_dialog(u, "image"))
+
+        self.history_page.clear_all_requested.connect(self.history_manager.clear)
+
+        # Queue cancellation
+        self.queue_page.cancel_task_requested.connect(self._cancel_task)
+        self.queue_page.cancel_all_requested.connect(self._cancel_all_tasks)
+
+    def _apply_initial_theme(self) -> None:
+        theme = self.settings_manager.get("theme", "dark")
+        apply_theme(self, theme)
+
+    def _on_settings_updated(self, settings: dict) -> None:
+        theme = settings.get("theme", "dark")
+        apply_theme(self, theme)
+
+        merged = self.settings_manager.get_all()
+        merged.update(settings or {})
+        for page in (self.video_page, self.audio_page, self.gif_page, self.image_page):
+            apply = getattr(page, "apply_settings", None)
+            if callable(apply):
+                apply(merged)
+
+        # 최대 동시 작업 수가 늘어났다면 대기 중인 작업을 바로 시작한다.
+        self._dispatch_pending_tasks()
+
+    def _load_saved_history(self) -> None:
+        for item in self.history_manager.get_all():
+            size_mb = f"{item.file_size_bytes / (1024 * 1024):.2f} MB" if item.file_size_bytes > 0 else "-"
+            self.history_page.add_history_entry(
+                date_str=item.timestamp,
+                title=item.title,
+                task_type=item.task_type,
+                output_path=item.output_path,
+                size_str=size_mb,
+            )
+
+    def _on_nav_button_clicked(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+
+    def navigate_to_page(self, page_id: str) -> None:
+        page_map = {
+            "home": 0,
+            "video": 1,
+            "audio": 2,
+            "gif": 3,
+            "image": 4,
+            "queue": 5,
+            "history": 6,
+            "settings": 7,
+        }
+        if page_id in page_map:
+            idx = page_map[page_id]
+            self.stack.setCurrentIndex(idx)
+            btn = self.nav_group.button(idx)
+            if btn:
+                btn.setChecked(True)
+
+    def _handle_url_submitted(self, url: str, target_tab: str) -> None:
+        self.open_url_download_dialog(url, target_tab)
+
+    def open_url_download_dialog(self, url: str, target_tab: str = "video") -> None:
+        """YouTube 및 온라인 영상 다운로드 팝업을 열고 다운로드 완료 시 페이지로 연동한다."""
+        clean_url = url.strip()
+        if not clean_url:
+            from PySide6.QtWidgets import QInputDialog
+            text, ok = QInputDialog.getText(
+                self, "YouTube URL 입력", "다운로드할 영상의 URL을 입력하세요:"
+            )
+            if not ok or not text.strip():
+                return
+            clean_url = text.strip()
+
+        if not is_valid_url(clean_url):
+            QMessageBox.warning(
+                self, "URL 오류", "올바른 동영상 URL 형식(http:// 또는 https://)을 입력해주세요."
+            )
+            return
+
+        out_dir = ensure_dir(self.settings_manager.get_output_directory())
+        dialog = UrlDownloadDialog(
+            url=clean_url,
+            output_dir=str(out_dir),
+            parent=self,
+            ffmpeg_manager=self.ffmpeg_manager,
+            default_quality=str(self.settings_manager.get("download_quality", "best")),
+            audio_format=str(self.settings_manager.get("default_audio_format", "mp3")),
+        )
+        dialog.download_completed.connect(
+            lambda file_path, tab=target_tab: self._on_url_download_completed(file_path, tab)
+        )
+        dialog.queue_requested.connect(self._enqueue_url_download)
+        self._open_dialogs.append(dialog)
+        dialog.finished.connect(lambda _result, d=dialog: self._open_dialogs.remove(d) if d in self._open_dialogs else None)
+        dialog.show()
+
+    def _enqueue_url_download(self, download_settings: dict) -> str:
+        task = DownloadTask(download_settings, ffmpeg_manager=self.ffmpeg_manager)
+        name = download_settings.get("title") or download_settings.get("url")
+        task_id = self._execute_task(task, str(name), "download", download_settings["url"], self.queue_page)
+        self.navigate_to_page("queue")
+        return task_id
+
+    def _on_url_download_completed(self, file_path: str, target_tab: str) -> None:
+        """다운로드 완료 시 타겟 페이지로 전환 및 미디어 로드."""
+        self.load_local_media(file_path, target_page=target_tab)
+
+        p = Path(file_path)
+        file_size = p.stat().st_size if p.exists() else 0
+        item = self.history_manager.add_entry(
+            title=p.stem,
+            task_type="download",
+            output_path=file_path,
+            file_size_bytes=file_size,
+            status="success",
+        )
+        size_mb = f"{file_size / (1024 * 1024):.2f} MB" if file_size > 0 else "-"
+        self.history_page.add_history_entry(
+            date_str=item.timestamp,
+            title=item.title,
+            task_type=item.task_type,
+            output_path=item.output_path,
+            size_str=size_mb,
+        )
+
+    def load_local_media(self, file_path: str, target_page: Optional[str] = None) -> None:
+        if not target_page:
+            current_idx = self.stack.currentIndex()
+            if current_idx in [0, 5, 6, 7]:
+                target_page = "video"
+            elif current_idx == 1:
+                target_page = "video"
+            elif current_idx == 2:
+                target_page = "audio"
+            elif current_idx == 3:
+                target_page = "gif"
+            elif current_idx == 4:
+                target_page = "image"
+            else:
+                target_page = "video"
+
+        self.navigate_to_page(target_page)
+
+        if target_page == "video":
+            self.video_page.load_media(file_path)
+        elif target_page == "audio":
+            self.audio_page.load_media(file_path)
+        elif target_page == "gif":
+            self.gif_page.load_media(file_path)
+        elif target_page == "image":
+            self.image_page.load_media(file_path)
+
+    # Task Execution Management
+    def _effective_max_concurrent(self) -> int:
+        """설정에 저장된 최대 동시 작업 수 (최소 1)."""
+        try:
+            value = int(self.settings_manager.get("max_concurrent_tasks", 1))
+        except (TypeError, ValueError):
+            value = 1
+        return max(1, value)
+
+    def _execute_task(
+        self,
+        task: Task,
+        task_name: str,
+        task_type: str,
+        source: str,
+        page_widget: QWidget,
+    ) -> str:
+        task_id = uuid.uuid4().hex[:8]
+
+        # Check if source is online URL
+        is_url = source.startswith("http://") or source.startswith("https://")
+        if is_url and not isinstance(task, DownloadTask):
+            # Wrap as DownloadTask if downloading
+            out_dir = ensure_dir(self.settings_manager.get_output_directory())
+            task = DownloadTask(
+                {
+                    "url": source,
+                    "output_dir": str(out_dir),
+                    "audio_only": (task_type == "audio"),
+                    "quality": str(self.settings_manager.get("download_quality", "best")),
+                    "format": str(self.settings_manager.get("default_audio_format", "mp3")),
+                },
+                ffmpeg_manager=self.ffmpeg_manager,
+            )
+
+        self._task_meta[task_id] = {
+            "name": task_name,
+            "task_type": task_type,
+            "source": source,
+        }
+
+        pending = PendingTask(
+            task=task,
+            task_name=task_name,
+            task_type=task_type,
+            source=source,
+            page_widget=page_widget,
+            task_id=task_id,
+        )
+
+        if len(self.active_workers) < self._effective_max_concurrent():
+            self._start_pending_task(pending)
+        else:
+            self._pending_tasks[task_id] = pending
+            self.queue_page.add_or_update_task(
+                task_id=task_id,
+                name=task_name,
+                task_type=task_type,
+                source=source,
+                status="PENDING",
+                progress=0,
+            )
+            if hasattr(page_widget, "progress_bar"):
+                page_widget.progress_bar.setValue(0)
+            if hasattr(page_widget, "status_label"):
+                page_widget.status_label.setText(f"대기 중: {task_name}")
+
+        return task_id
+
+    def _start_pending_task(self, pending: PendingTask) -> None:
+        """대기 작업을 실제 워커로 시작한다."""
+        task_id = pending.task_id
+        self._pending_tasks.pop(task_id, None)
+
+        self.queue_page.add_or_update_task(
+            task_id=task_id,
+            name=pending.task_name,
+            task_type=pending.task_type,
+            source=pending.source,
+            status="RUNNING",
+            progress=10,
+        )
+
+        page_widget = pending.page_widget
+        if hasattr(page_widget, "progress_bar"):
+            page_widget.progress_bar.setValue(10)
+        if hasattr(page_widget, "status_label"):
+            page_widget.status_label.setText(f"변환 작업 진행 중: {pending.task_name}")
+
+        worker = TaskWorker(pending.task)
+        self.active_workers[task_id] = worker
+
+        worker.progress.connect(
+            lambda pct, tid=task_id, pw=page_widget: self._on_task_progress(tid, pct, pw)
+        )
+        worker.finished_success.connect(
+            lambda t, tid=task_id, n=pending.task_name, tp=pending.task_type, pw=page_widget: self._on_task_success(tid, n, tp, t, pw)
+        )
+        worker.finished_failed.connect(
+            lambda err, tid=task_id, n=pending.task_name, pw=page_widget: self._on_task_failed(tid, n, err, pw)
+        )
+        worker.finished_cancelled.connect(
+            lambda tid=task_id, n=pending.task_name, pw=page_widget: self._on_task_cancelled(tid, n, pw)
+        )
+
+        worker.start()
+
+    def _dispatch_pending_tasks(self) -> None:
+        """설정된 최대 동시 작업 수까지 대기 작업을 시작한다."""
+        while self._pending_tasks and len(self.active_workers) < self._effective_max_concurrent():
+            task_id = next(iter(self._pending_tasks))
+            pending = self._pending_tasks.pop(task_id)
+            self._start_pending_task(pending)
+
+    def _on_task_progress(self, task_id: str, percent: int, page_widget: QWidget) -> None:
+        """진행률 갱신 (작업 대기열 행 및 페이지 진행률 바)."""
+        meta = self._task_meta.get(task_id, {})
+        self.queue_page.add_or_update_task(
+            task_id=task_id,
+            name=meta.get("name", ""),
+            task_type=meta.get("task_type", ""),
+            source=meta.get("source", ""),
+            status="RUNNING",
+            progress=percent,
+        )
+        if hasattr(page_widget, "progress_bar"):
+            page_widget.progress_bar.setValue(percent)
+        if hasattr(page_widget, "status_label"):
+            page_widget.status_label.setText(f"진행 중... {percent}%")
+
+    def _on_task_success(self, task_id: str, name: str, task_type: str, task, page_widget: QWidget) -> None:
+        meta = self._task_meta.get(task_id, {})
+        self.queue_page.add_or_update_task(
+            task_id=task_id,
+            name=name,
+            task_type=task_type,
+            source=meta.get("source", ""),
+            status="COMPLETED",
+            progress=100,
+        )
+
+        out_path = getattr(task, "output_path", "") or ""
+        if hasattr(page_widget, "set_completed_output") and out_path:
+            page_widget.set_completed_output(out_path)
+        p = Path(out_path)
+        file_size = p.stat().st_size if p.exists() and p.is_file() else 0
+
+        # Save to history
+        item = self.history_manager.add_entry(
+            title=name,
+            task_type=task_type,
+            output_path=out_path,
+            file_size_bytes=file_size,
+            status="success",
+        )
+        size_mb = f"{file_size / (1024 * 1024):.2f} MB" if file_size > 0 else "-"
+        self.history_page.add_history_entry(
+            date_str=item.timestamp,
+            title=item.title,
+            task_type=item.task_type,
+            output_path=item.output_path,
+            size_str=size_mb,
+        )
+
+        if hasattr(page_widget, "progress_bar"):
+            page_widget.progress_bar.setValue(100)
+        if hasattr(page_widget, "status_label"):
+            done_text = f"✔ 완료: {p.name if p else '성공'}"
+            if task_type == "gif":
+                result = getattr(task, "result", None)
+                parts = []
+                if getattr(result, "fps", None):
+                    parts.append(f"실제 {result.fps:.1f} FPS")
+                if file_size > 0:
+                    parts.append(f"{file_size / (1024 * 1024):.2f} MB")
+                orig = getattr(result, "original_size_bytes", None)
+                if orig and file_size and orig > file_size:
+                    parts.append(f"-{(1 - file_size / orig) * 100:.0f}% 최적화")
+                if getattr(result, "gifsicle_used", False):
+                    parts.append("gifsicle")
+                if parts:
+                    done_text += f" ({', '.join(parts)})"
+            page_widget.status_label.setText(done_text)
+
+        worker = self.active_workers.pop(task_id, None)
+        if worker is not None:
+            worker.deleteLater()
+        self._task_meta.pop(task_id, None)
+        self._dispatch_pending_tasks()
+
+    def _on_task_failed(self, task_id: str, name: str, error_msg: str, page_widget: QWidget) -> None:
+        meta = self._task_meta.get(task_id, {})
+        self.queue_page.add_or_update_task(
+            task_id=task_id,
+            name=name,
+            task_type=meta.get("task_type", ""),
+            source=meta.get("source", ""),
+            status="FAILED",
+            progress=0,
+        )
+        if hasattr(page_widget, "progress_bar"):
+            page_widget.progress_bar.setValue(0)
+        if hasattr(page_widget, "status_label"):
+            page_widget.status_label.setText(f"✖ 실패: {error_msg[:120]}")
+
+        worker = self.active_workers.pop(task_id, None)
+        if worker is not None:
+            worker.deleteLater()
+        self._task_meta.pop(task_id, None)
+        self._dispatch_pending_tasks()
+
+    def _on_task_cancelled(self, task_id: str, name: str, page_widget: QWidget) -> None:
+        meta = self._task_meta.get(task_id, {})
+        self.queue_page.add_or_update_task(
+            task_id=task_id,
+            name=name,
+            task_type=meta.get("task_type", ""),
+            source=meta.get("source", ""),
+            status="CANCELLED",
+            progress=0,
+        )
+        if hasattr(page_widget, "progress_bar"):
+            page_widget.progress_bar.setValue(0)
+        if hasattr(page_widget, "status_label"):
+            page_widget.status_label.setText("작업이 취소되었습니다.")
+
+        worker = self.active_workers.pop(task_id, None)
+        if worker is not None:
+            worker.deleteLater()
+        self._task_meta.pop(task_id, None)
+        self._dispatch_pending_tasks()
+
+    def closeEvent(self, event) -> None:
+        self._pending_tasks.clear()
+        for worker in list(self.active_workers.values()):
+            worker.cancel()
+        for worker in list(self.active_workers.values()):
+            if worker.isRunning():
+                worker.wait(5000)
+        super().closeEvent(event)
+
+    def _start_video_task(self, settings: dict) -> None:
+        name = Path(settings["output_path"]).name
+        if settings.get("type") == "audio":
+            task = AudioExtractTask(settings, ffmpeg_manager=self.ffmpeg_manager)
+            self._execute_task(task, name, "audio", settings["input_path"], self.video_page)
+        else:
+            task = VideoConvertTask(settings, ffmpeg_manager=self.ffmpeg_manager)
+            self._execute_task(task, name, "video", settings["input_path"], self.video_page)
+
+    def _start_audio_task(self, settings: dict) -> None:
+        task = AudioExtractTask(settings, ffmpeg_manager=self.ffmpeg_manager)
+        name = Path(settings["output_path"]).name
+        self._execute_task(task, name, "audio", settings["input_path"], self.audio_page)
+
+    def _start_gif_task(self, settings: dict) -> None:
+        task = GifCreateTask(settings, ffmpeg_manager=self.ffmpeg_manager)
+        name = Path(settings["output_path"]).name
+        self._execute_task(task, name, "gif", settings["input_path"], self.gif_page)
+
+    def _start_image_task(self, settings: dict) -> None:
+        task = ImageCaptureTask(settings, ffmpeg_manager=self.ffmpeg_manager)
+        name = Path(settings["output_path"]).name
+        self._execute_task(task, name, "image", settings["input_path"], self.image_page)
+
+    def _cancel_task(self, task_id: str) -> None:
+        pending = self._pending_tasks.pop(task_id, None)
+        if pending is not None:
+            self._task_meta.pop(task_id, None)
+            self.queue_page.add_or_update_task(
+                task_id=task_id,
+                name=pending.task_name,
+                task_type=pending.task_type,
+                source=pending.source,
+                status="CANCELLED",
+                progress=0,
+            )
+            if hasattr(pending.page_widget, "progress_bar"):
+                pending.page_widget.progress_bar.setValue(0)
+            if hasattr(pending.page_widget, "status_label"):
+                pending.page_widget.status_label.setText("작업이 취소되었습니다.")
+            return
+
+        worker = self.active_workers.get(task_id)
+        if worker:
+            worker.cancel()
+
+    def _cancel_all_tasks(self) -> None:
+        for task_id in list(self._pending_tasks):
+            self._cancel_task(task_id)
+        for worker in list(self.active_workers.values()):
+            worker.cancel()
+
+    def dragEnterEvent(self, event: QDragEnterEvent) -> None:
+        if event.mimeData().hasUrls():
+            urls = event.mimeData().urls()
+            if any(url.isLocalFile() for url in urls):
+                event.acceptProposedAction()
+                return
+        event.ignore()
+
+    def dropEvent(self, event: QDropEvent) -> None:
+        for url in event.mimeData().urls():
+            if url.isLocalFile():
+                file_path = url.toLocalFile()
+                self.load_local_media(file_path)
+                event.acceptProposedAction()
+                return
+        event.ignore()
