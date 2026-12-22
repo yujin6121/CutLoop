@@ -265,7 +265,7 @@ def test_video_page_bitrate_row_shows_when_user_bitrate_selected(qapp):
         assert label.isVisibleTo(page)
         assert page.bitrate_spin.isEnabled()
 
-        page.quality_combo.setCurrentText("CRF 23 (표준 균형)")
+        page.quality_combo.setCurrentText("보통 화질 · 권장 (23)")
         assert page.settings_form.isRowVisible(page.bitrate_spin) is False
         assert not page.bitrate_spin.isVisibleTo(page)
         assert not label.isVisibleTo(page)
@@ -301,7 +301,7 @@ def test_theme_qss_muted_colors_are_theme_specific():
     light = get_light_stylesheet()
 
     # Dark: 밝은 muted 색, Light: 어두운 muted 색 (서로 교차 사용 금지)
-    assert "#a1a1aa" in dark.split("#pageStatusLabel")[1].split("}")[0]
-    assert "#52525b" in light.split("#pageStatusLabel")[1].split("}")[0]
+    assert "#aeaeb2" in dark.split("#pageStatusLabel")[1].split("}")[0]
+    assert "#515154" in light.split("#pageStatusLabel")[1].split("}")[0]
     assert "#52525b" not in dark.split("#pageStatusLabel")[1].split("}")[0]
     assert "#a1a1aa" not in light.split("#pageStatusLabel")[1].split("}")[0]

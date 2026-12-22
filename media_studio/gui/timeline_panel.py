@@ -40,14 +40,14 @@ class TimelinePanel(QFrame):
 
         # Header
         header_layout = QHBoxLayout()
-        title_label = QLabel("구간 설정 (Trimming)")
+        title_label = QLabel("구간 자르기")
         title_label.setObjectName("timelineTitle")
         title_label.setWordWrap(True)
         header_layout.addWidget(title_label)
 
         header_layout.addStretch()
 
-        self.duration_info_label = QLabel("선택 길이: 00:00")
+        self.duration_info_label = QLabel("선택된 구간: 00:00")
         self.duration_info_label.setObjectName("timelineDurationInfo")
         self.duration_info_label.setWordWrap(True)
         header_layout.addWidget(self.duration_info_label)
@@ -150,7 +150,7 @@ class TimelinePanel(QFrame):
 
     def _update_duration_info(self) -> None:
         diff = max(0.0, self.end_spin.value() - self.start_spin.value())
-        self.duration_info_label.setText(f"선택 길이: {format_time(diff)} ({diff:.2f}s)")
+        self.duration_info_label.setText(f"선택된 구간: {format_time(diff)} ({diff:.1f}초)")
 
     def _request_preview(self) -> None:
         self.preview_requested.emit(self.start_spin.value(), self.end_spin.value())

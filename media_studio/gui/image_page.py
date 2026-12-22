@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QRadioButton,
     QScrollArea,
     QSpinBox,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -60,13 +61,16 @@ class ImagePage(QWidget):
     def _init_ui(self) -> None:
         main_layout = QHBoxLayout(self)
         main_layout.setContentsMargins(16, 16, 16, 16)
-        main_layout.setSpacing(16)
+        main_layout.setSpacing(0)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
 
         # Left Column: Preview & Timeline
         left_widget = QWidget()
         left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(12)
+        left_layout.setContentsMargins(0, 0, 8, 0)
+        left_layout.setSpacing(10)
 
         file_bar = QHBoxLayout()
         self.file_path_edit = QLineEdit()
@@ -93,9 +97,9 @@ class ImagePage(QWidget):
         self.timeline_panel.preview_requested.connect(self._on_timeline_preview_requested)
         left_layout.addWidget(self.timeline_panel)
 
-        main_layout.addWidget(left_widget, stretch=5)
+        splitter.addWidget(left_widget)
 
-        # Right Column: Capture Settings (반응형: 창 크기에 따라 폭 조절, 내용 잘림 없음)
+        # Right Column: Capture Settings (반응형 인스펙터)
         right_scroll = QScrollArea()
         right_scroll.setWidgetResizable(True)
         right_scroll.setMinimumWidth(260)
@@ -105,8 +109,8 @@ class ImagePage(QWidget):
         right_widget = QWidget()
         right_widget.setMinimumWidth(0)
         right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(8, 0, 8, 0)
-        right_layout.setSpacing(14)
+        right_layout.setContentsMargins(6, 0, 6, 0)
+        right_layout.setSpacing(12)
 
         # Capture Mode Group
         mode_group = QGroupBox("캡처 방식")
@@ -129,9 +133,9 @@ class ImagePage(QWidget):
         # Mode Options Group
         self.options_group = QGroupBox("세부 옵션")
         options_form = QFormLayout(self.options_group)
-        options_form.setSpacing(10)
+        options_form.setSpacing(8)
         options_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        options_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        options_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
 
         self.custom_time_spin = QDoubleSpinBox()
         self.custom_time_spin.setRange(0.0, 999999.0)
@@ -149,9 +153,9 @@ class ImagePage(QWidget):
         # Format & Resolution Group
         fmt_group = QGroupBox("이미지 형식 및 품질")
         fmt_form = QFormLayout(fmt_group)
-        fmt_form.setSpacing(10)
+        fmt_form.setSpacing(8)
         fmt_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        fmt_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        fmt_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
 
         self.format_combo = QComboBox()
         self.format_combo.addItems(["PNG (무손실 고화질)", "JPG / JPEG", "WEBP"])
@@ -212,7 +216,11 @@ class ImagePage(QWidget):
 
         right_layout.addStretch()
         right_scroll.setWidget(right_widget)
-        main_layout.addWidget(right_scroll, stretch=2)
+        splitter.addWidget(right_scroll)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([720, 320])
+        main_layout.addWidget(splitter)
 
         self._on_mode_toggled()
 

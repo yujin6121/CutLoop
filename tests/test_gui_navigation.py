@@ -90,7 +90,7 @@ def test_timeline_panel_ranges(qapp):
     start, end = timeline.get_range()
     assert start == 10.0
     assert end == 40.0
-    assert "30:00" in timeline.duration_info_label.text() or "30.00s" in timeline.duration_info_label.text()
+    assert "00:30" in timeline.duration_info_label.text() and "30.0초" in timeline.duration_info_label.text()
 
 
 def test_main_window_load_local_media(qapp):

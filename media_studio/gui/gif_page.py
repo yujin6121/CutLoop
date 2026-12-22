@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -100,13 +101,16 @@ class GifPage(QWidget):
     def _init_ui(self) -> None:
         main_layout = QHBoxLayout(self)
         main_layout.setContentsMargins(16, 16, 16, 16)
-        main_layout.setSpacing(16)
+        main_layout.setSpacing(0)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
 
         # Left Column: Preview & Timeline
         left_widget = QWidget()
         left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(12)
+        left_layout.setContentsMargins(0, 0, 8, 0)
+        left_layout.setSpacing(10)
 
         file_bar = QHBoxLayout()
         self.file_path_edit = QLineEdit()
@@ -133,9 +137,9 @@ class GifPage(QWidget):
         self.timeline_panel.preview_requested.connect(self._on_timeline_preview_requested)
         left_layout.addWidget(self.timeline_panel)
 
-        main_layout.addWidget(left_widget, stretch=5)
+        splitter.addWidget(left_widget)
 
-        # Right Column: GIF Settings (반응형: 창 크기에 따라 폭 조절, 내용 잘림 없음)
+        # Right Column: GIF Settings (반응형 인스펙터)
         right_scroll = QScrollArea()
         right_scroll.setWidgetResizable(True)
         right_scroll.setMinimumWidth(260)
@@ -145,14 +149,14 @@ class GifPage(QWidget):
         right_widget = QWidget()
         right_widget.setMinimumWidth(0)
         right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(8, 0, 8, 0)
-        right_layout.setSpacing(14)
+        right_layout.setContentsMargins(6, 0, 6, 0)
+        right_layout.setSpacing(12)
 
         settings_group = QGroupBox("GIF 설정")
         settings_form = QFormLayout(settings_group)
-        settings_form.setSpacing(10)
+        settings_form.setSpacing(8)
         settings_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        settings_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        settings_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
 
         # 용량 프리셋: 아래 해상도/FPS/색상/디더 값을 한 번에 설정 (이후 개별 조정 가능)
         self.preset_combo = QComboBox()
@@ -171,9 +175,7 @@ class GifPage(QWidget):
         settings_form.addRow("프레임 레이트:", self.fps_combo)
 
         fps_hint = QLabel(
-            "GIF는 지연을 10ms 단위로만 저장해 정확한 30fps가 불가능합니다.\n"
-            "요청 FPS는 프레임 간격이 일정하고 프레임 복제가 없는 값으로 자동\n"
-            "보정됩니다 (30fps 원본 + 30 요청 → 25fps). 완료 후 실제 FPS 표시."
+            "GIF 특성상 30fps 요청 시 부드러운 25fps로 자동 보정될 수 있습니다."
         )
         fps_hint.setObjectName("fieldHint")
         fps_hint.setWordWrap(True)
@@ -199,7 +201,7 @@ class GifPage(QWidget):
             if GifProcessor.gifsicle_available()
             else "최대 압축 (gifsicle 미설치 · diff만 적용)"
         )
-        self.optimize_combo.addItem("표준 최적화 (권장 · diff 팔레트)", OPTIMIZE_BALANCED)
+        self.optimize_combo.addItem("표준 최적화 (권장)", OPTIMIZE_BALANCED)
         self.optimize_combo.addItem(gifsicle_label, OPTIMIZE_MAX)
         self.optimize_combo.addItem("최적화 없음", OPTIMIZE_NONE)
         self.optimize_combo.setCurrentIndex(0)
@@ -212,8 +214,7 @@ class GifPage(QWidget):
         settings_form.addRow("반복 횟수:", self.loop_spin)
 
         size_hint = QLabel(
-            "용량을 줄이는 효과 순서: ① 해상도 ↓ ② 색상 수 ↓ ③ FPS/길이 ↓ ④ 디더 '없음'.\n"
-            "예) 640×360·256색 1.2MB → 320×180·32색·디더없음 약 0.3MB"
+            "용량을 줄이려면 해상도와 색상 수를 먼저 낮추면 가장 효과적입니다."
         )
         size_hint.setObjectName("fieldHint")
         size_hint.setWordWrap(True)
@@ -288,7 +289,11 @@ class GifPage(QWidget):
 
         right_layout.addStretch()
         right_scroll.setWidget(right_widget)
-        main_layout.addWidget(right_scroll, stretch=2)
+        splitter.addWidget(right_scroll)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([720, 320])
+        main_layout.addWidget(splitter)
 
     def apply_settings(self, settings: dict) -> None:
         """프로그램 설정의 기본 GIF 값을 화면에 반영한다."""

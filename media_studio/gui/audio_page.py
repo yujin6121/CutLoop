@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QScrollArea,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -57,13 +58,16 @@ class AudioPage(QWidget):
     def _init_ui(self) -> None:
         main_layout = QHBoxLayout(self)
         main_layout.setContentsMargins(16, 16, 16, 16)
-        main_layout.setSpacing(16)
+        main_layout.setSpacing(0)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
 
         # Left Column: Preview & Timeline
         left_widget = QWidget()
         left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(12)
+        left_layout.setContentsMargins(0, 0, 8, 0)
+        left_layout.setSpacing(10)
 
         file_bar = QHBoxLayout()
         self.file_path_edit = QLineEdit()
@@ -90,9 +94,9 @@ class AudioPage(QWidget):
         self.timeline_panel.preview_requested.connect(self._on_timeline_preview_requested)
         left_layout.addWidget(self.timeline_panel)
 
-        main_layout.addWidget(left_widget, stretch=5)
+        splitter.addWidget(left_widget)
 
-        # Right Column: Audio Settings (반응형: 창 크기에 따라 폭 조절, 내용 잘림 없음)
+        # Right Column: Audio Settings (반응형 인스펙터)
         right_scroll = QScrollArea()
         right_scroll.setWidgetResizable(True)
         right_scroll.setMinimumWidth(260)
@@ -102,14 +106,14 @@ class AudioPage(QWidget):
         right_widget = QWidget()
         right_widget.setMinimumWidth(0)
         right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(8, 0, 8, 0)
-        right_layout.setSpacing(14)
+        right_layout.setContentsMargins(6, 0, 6, 0)
+        right_layout.setSpacing(12)
 
         settings_group = QGroupBox("오디오 추출 설정")
         settings_form = QFormLayout(settings_group)
-        settings_form.setSpacing(10)
+        settings_form.setSpacing(8)
         settings_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        settings_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        settings_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
 
         self.format_combo = QComboBox()
         self.format_combo.addItems(["MP3", "Opus", "FLAC", "원본 오디오 유지"])
@@ -172,7 +176,11 @@ class AudioPage(QWidget):
 
         right_layout.addStretch()
         right_scroll.setWidget(right_widget)
-        main_layout.addWidget(right_scroll, stretch=2)
+        splitter.addWidget(right_scroll)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([720, 320])
+        main_layout.addWidget(splitter)
 
     def set_completed_output(self, output_path: str) -> None:
         self.last_output_path = output_path

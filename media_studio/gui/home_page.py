@@ -1,12 +1,11 @@
 """홈 화면 (Home Page).
 
-URL 입력 및 분석, 로컬 파일 열기, 드래그 앤 드롭, 빠른 작업 바로가기를 제공한다.
+초보자도 바로 시작할 수 있도록 링크 입력, 파일 끌어다 놓기, 주요 작업 바로가기를 제공한다.
 """
 
-from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -16,10 +15,14 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
+
+from media_studio.gui.styles import load_svg_icon, load_svg_pixmap
 
 
 class DropZoneWidget(QFrame):
@@ -33,25 +36,25 @@ class DropZoneWidget(QFrame):
         super().__init__(parent)
         self.setAcceptDrops(True)
         self.setObjectName("dropZone")
-        # 테마 QSS(#dropZone[dragging="true"])로 드래그 상태를 표현한다.
         self.setProperty("dragging", "false")
 
         layout = QVBoxLayout(self)
-        layout.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.setSpacing(12)
+        layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+        layout.setSpacing(10)
 
-        icon_label = QLabel("📥")
-        icon_label.setObjectName("dropZoneIcon")
-        icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        layout.addWidget(icon_label)
+        self.icon_label = QLabel()
+        self.icon_label.setObjectName("dropZoneIcon")
+        self.icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.icon_label.setPixmap(load_svg_pixmap("upload", color="#8e8e93", size=34))
+        layout.addWidget(self.icon_label)
 
-        text_label = QLabel("로컬 동영상이나 오디오 파일을 여기로 끌어다 놓으세요")
+        text_label = QLabel("여기에 동영상이나 오디오 파일을 끌어다 놓으세요")
         text_label.setObjectName("dropZoneTitle")
         text_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         text_label.setWordWrap(True)
         layout.addWidget(text_label)
 
-        sub_label = QLabel("또는 아래 버튼을 클릭하여 파일을 선택할 수 있습니다")
+        sub_label = QLabel("한 번에 여러 개를 놓으면 일괄 변환 창이 열립니다")
         sub_label.setObjectName("dropZoneSubtitle")
         sub_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         sub_label.setWordWrap(True)
@@ -60,15 +63,17 @@ class DropZoneWidget(QFrame):
         btn_row = QHBoxLayout()
         btn_row.setAlignment(Qt.AlignmentFlag.AlignCenter)
         btn_row.setSpacing(10)
-        self.open_file_btn = QPushButton("파일 열기 (Browse)")
+        self.open_file_btn = QPushButton("파일 열기")
         self.open_file_btn.setProperty("primary", True)
-        self.open_file_btn.setMinimumWidth(160)
+        self.open_file_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.open_file_btn.setMinimumWidth(120)
         self.open_file_btn.clicked.connect(self._browse_file)
         btn_row.addWidget(self.open_file_btn)
 
-        self.batch_btn = QPushButton("일괄 변환 (Batch)")
-        self.batch_btn.setToolTip("여러 파일을 한 번에 변환 대기열에 추가합니다")
-        self.batch_btn.setMinimumWidth(140)
+        self.batch_btn = QPushButton("여러 파일 한 번에")
+        self.batch_btn.setToolTip("여러 파일을 선택해 한꺼번에 변환 대기열에 추가합니다")
+        self.batch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.batch_btn.setMinimumWidth(136)
         self.batch_btn.clicked.connect(self.batch_requested.emit)
         btn_row.addWidget(self.batch_btn)
         layout.addLayout(btn_row)
@@ -88,7 +93,6 @@ class DropZoneWidget(QFrame):
             self.files_dropped.emit(file_paths)
 
     def _set_dragging(self, dragging: bool) -> None:
-        """드래그 상태 동적 프로퍼티를 갱신하고 스타일을 다시 적용한다."""
         self.setProperty("dragging", "true" if dragging else "false")
         style = self.style()
         style.unpolish(self)
@@ -125,7 +129,7 @@ class DropZoneWidget(QFrame):
 
 
 class HomePage(QWidget):
-    """홈 메인 페이지."""
+    """홈 메인 페이지 (스크롤 가능, 작은 화면에서도 잘림 없음)."""
 
     url_submitted = Signal(str, str)  # (url, target_tab)
     local_file_opened = Signal(str)  # file_path
@@ -135,27 +139,37 @@ class HomePage(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        self._card_buttons: list[tuple[QPushButton, str]] = []
         self._init_ui()
 
     def _init_ui(self) -> None:
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(28, 28, 28, 28)
-        layout.setSpacing(20)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
 
-        # Header Title
-        title_label = QLabel("CutLoop")
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
+        body = QWidget()
+        layout = QVBoxLayout(body)
+        layout.setContentsMargins(28, 28, 28, 24)
+        layout.setSpacing(18)
+
+        # Header
+        title_label = QLabel("무엇을 만들어볼까요?")
         title_label.setObjectName("homeTitle")
         layout.addWidget(title_label)
 
-        sub_label = QLabel("유튜브 영상 다운로드, 오디오 추출, GIF 변환 및 이미지 캡처 통합 도구")
+        sub_label = QLabel("유튜브 링크를 붙여넣거나 파일을 끌어다 놓으면 바로 시작할 수 있어요.")
         sub_label.setObjectName("sectionDescription")
         sub_label.setWordWrap(True)
         layout.addWidget(sub_label)
 
         # URL Input Group
-        url_group = QGroupBox("온라인 영상 URL 입력")
+        url_group = QGroupBox("링크로 가져오기")
         url_layout = QVBoxLayout(url_group)
-        url_layout.setSpacing(12)
+        url_layout.setSpacing(10)
 
         input_row = QHBoxLayout()
         input_row.setSpacing(10)
@@ -163,21 +177,22 @@ class HomePage(QWidget):
         self.url_edit = QLineEdit()
         self.url_edit.setAccessibleName("온라인 영상 URL")
         self.url_edit.setClearButtonEnabled(True)
-        self.url_edit.setPlaceholderText("YouTube 영상 URL을 입력하세요 (예: https://www.youtube.com/watch?v=…)")
+        self.url_edit.setPlaceholderText("YouTube 영상 또는 재생목록 링크를 붙여넣으세요")
         self.url_edit.returnPressed.connect(self._on_fetch_clicked)
         input_row.addWidget(self.url_edit, stretch=1)
 
-        self.fetch_btn = QPushButton("가져오기")
-        self.fetch_btn.setToolTip("URL을 분석하고 다운로드 옵션을 엽니다 (Enter)")
+        self.fetch_btn = QPushButton("불러오기")
+        self.fetch_btn.setToolTip("링크 정보를 확인하고 저장 옵션을 엽니다 (Enter)")
         self.fetch_btn.setProperty("primary", True)
-        self.fetch_btn.setMinimumWidth(100)
+        self.fetch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.fetch_btn.setMinimumWidth(96)
         self.fetch_btn.clicked.connect(self._on_fetch_clicked)
         input_row.addWidget(self.fetch_btn)
         url_layout.addLayout(input_row)
 
         layout.addWidget(url_group)
 
-        # Drop Zone (Local file)
+        # Drop Zone
         self.drop_zone = DropZoneWidget()
         self.drop_zone.file_dropped.connect(self._on_file_selected)
         self.drop_zone.files_dropped.connect(self.local_files_opened.emit)
@@ -185,37 +200,49 @@ class HomePage(QWidget):
         layout.addWidget(self.drop_zone)
 
         # Quick Navigation Cards
-        nav_group = QGroupBox("주요 작업 바로가기")
+        nav_group = QGroupBox("작업 선택")
         nav_layout = QGridLayout(nav_group)
-        nav_layout.setSpacing(12)
+        nav_layout.setSpacing(10)
 
         cards = [
-            ("🎬 Video", "MP4 동영상 다운로드 및 포맷 변환", "video"),
-            ("🎵 Audio", "MP3 / Opus / FLAC 고음질 오디오 추출", "audio"),
-            ("🎞 GIF", "구간 선택, FPS, 해상도 조절 및 고화질 GIF 제작", "gif"),
-            ("📷 Image", "원하는 장면 고화질 정지 이미지 및 프레임 캡처", "image"),
+            ("동영상", "저장 · MP4 변환 · 구간 자르기", "video", "nav_video"),
+            ("오디오", "영상에서 MP3 · Opus · FLAC 추출", "audio", "nav_audio"),
+            ("GIF", "짧은 구간을 움직이는 짤로 만들기", "gif", "nav_gif"),
+            ("이미지", "원하는 장면 저장 또는 연속 캡처", "image", "nav_image"),
         ]
 
-        for i, (title, desc, target) in enumerate(cards):
-            card = QPushButton(f"{title}\n{desc}")
+        for i, (title, desc, target, icon_name) in enumerate(cards):
+            card = QPushButton(f"  {title}\n  {desc}")
             card.setObjectName("quickNavCard")
-            card.setMinimumHeight(78)
-            card.setToolTip(f"{desc} 화면으로 이동")
+            card.setMinimumHeight(70)
+            card.setIconSize(QSize(20, 20))
+            card.setCursor(Qt.CursorShape.PointingHandCursor)
+            card.setToolTip(f"{title} 화면으로 이동")
             card.clicked.connect(lambda checked=False, t=target: self.navigate_requested.emit(t))
             nav_layout.addWidget(card, i // 2, i % 2)
+            self._card_buttons.append((card, icon_name))
 
         layout.addWidget(nav_group)
         layout.addStretch()
+
+        scroll.setWidget(body)
+        outer.addWidget(scroll)
+        self.apply_icon_theme("dark")
+
+    def apply_icon_theme(self, theme: str) -> None:
+        is_light = str(theme).lower() == "light"
+        muted = "#6e6e73" if is_light else "#98989d"
+        self.drop_zone.icon_label.setPixmap(load_svg_pixmap("upload", color=muted, size=34))
+        for card, icon_name in self._card_buttons:
+            card.setIcon(load_svg_icon(icon_name, color=muted, size=20))
 
     def _on_fetch_clicked(self) -> None:
         url = self.url_edit.text().strip()
         if not url:
             self.url_edit.setFocus()
-            self.url_edit.setToolTip("URL을 입력한 뒤 다시 시도하세요.")
-            from PySide6.QtWidgets import QMessageBox
-            QMessageBox.information(self, "URL 필요", "유튜브 또는 동영상 URL을 입력해주세요.")
+            self.url_edit.setToolTip("링크를 입력한 뒤 다시 시도하세요.")
+            QMessageBox.information(self, "링크 필요", "YouTube 영상이나 재생목록 링크를 입력해주세요.")
             return
-        # Default to video tab for URL
         self.url_submitted.emit(url, "video")
 
     def _on_file_selected(self, file_path: str) -> None:

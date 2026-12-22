@@ -113,12 +113,12 @@ def test_dark_and_light_stylesheets_exist(qapp):
 def test_dark_and_light_stylesheets_have_different_backgrounds(qapp):
     dark = get_dark_stylesheet()
     light = get_light_stylesheet()
-    # Dark 기본 배경 (#18181b) 은 light 테마 배경으로 쓰이지 않는다
-    assert "background-color: #18181b" in dark
-    assert "background-color: #18181b" not in light
-    # Light 기본 배경 (#f4f5f7) 은 dark 테마 배경으로 쓰이지 않는다
-    assert "background-color: #f4f5f7" in light
-    assert "background-color: #f4f5f7" not in dark
+    # Dark 기본 배경 (#141416) 은 light 테마 배경으로 쓰이지 않는다
+    assert "background-color: #141416" in dark
+    assert "background-color: #141416" not in light
+    # Light 기본 배경 (#f5f5f7) 은 dark 테마 배경으로 쓰이지 않는다
+    assert "background-color: #f5f5f7" in light
+    assert "background-color: #f5f5f7" not in dark
 
 
 @pytest.mark.parametrize("selector", REQUIRED_SELECTORS)

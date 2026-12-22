@@ -35,7 +35,7 @@ from media_studio.gui.layout_utils import make_responsive
 from media_studio.gui.playlist_dialog import PlaylistDownloadDialog
 from media_studio.gui.queue_page import QueuePage
 from media_studio.gui.settings_page import SettingsPage
-from media_studio.gui.styles import apply_theme
+from media_studio.gui.styles import apply_theme, load_svg_icon
 from media_studio.gui.url_download_dialog import UrlDownloadDialog
 from media_studio.gui.video_page import VideoPage
 from media_studio.history.history_manager import HistoryManager
@@ -71,8 +71,8 @@ class MainWindow(QMainWindow):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("CutLoop")
-        self.resize(1280, 860)
-        self.setMinimumSize(960, 640)
+        self.resize(1280, 820)
+        self.setMinimumSize(820, 560)
         self.setAcceptDrops(True)
 
         # Core services
@@ -114,7 +114,7 @@ class MainWindow(QMainWindow):
 
         logo_label = QLabel("CutLoop")
         logo_label.setObjectName("appLogoTitle")
-        subtitle_label = QLabel("통합 미디어 변환 도구")
+        subtitle_label = QLabel("미디어 저장 · 변환 도구")
         subtitle_label.setObjectName("appSubtitle")
         header_layout.addWidget(logo_label)
         header_layout.addWidget(subtitle_label)
@@ -125,25 +125,30 @@ class MainWindow(QMainWindow):
         self.nav_group.setExclusive(True)
 
         self.nav_buttons: dict[str, QPushButton] = {}
+        self._nav_icon_names: dict[str, str] = {}
         nav_items = [
-            ("home", "🏠  홈 (Home)"),
-            ("video", "🎬  동영상 (Video)"),
-            ("audio", "🎵  오디오 (Audio)"),
-            ("gif", "🎞  GIF 제작 (GIF)"),
-            ("image", "📷  이미지 캡처 (Image)"),
-            ("queue", "📋  작업 대기열 (Queue)"),
-            ("history", "📜  작업 기록 (History)"),
-            ("settings", "⚙  프로그램 설정 (Settings)"),
+            ("home", "홈", "nav_home"),
+            ("video", "동영상", "nav_video"),
+            ("audio", "오디오", "nav_audio"),
+            ("gif", "GIF", "nav_gif"),
+            ("image", "이미지", "nav_image"),
+            ("queue", "대기열", "nav_queue"),
+            ("history", "기록", "nav_history"),
+            ("settings", "설정", "nav_settings"),
         ]
 
-        for idx, (page_id, label_text) in enumerate(nav_items):
-            btn = QPushButton(label_text)
+        for idx, (page_id, label_text, icon_name) in enumerate(nav_items):
+            btn = QPushButton(f"  {label_text}")
             btn.setObjectName("sidebarNavButton")
             btn.setCheckable(True)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            btn.setIconSize(btn.iconSize().__class__(17, 17))
             if idx == 0:
                 btn.setChecked(True)
             self.nav_group.addButton(btn, idx)
             self.nav_buttons[page_id] = btn
+            self._nav_icon_names[page_id] = icon_name
             sidebar_layout.addWidget(btn)
 
             if page_id == "history":
@@ -195,15 +200,29 @@ class MainWindow(QMainWindow):
             self.stack.addWidget(page)
 
         main_layout.addWidget(self.stack, stretch=1)
-        self.stack.currentChanged.connect(
-            lambda index: self.statusBar().showMessage(
-                f"{self.nav_group.button(index).text().replace('🏠  ', '').replace('🎬  ', '').replace('🎵  ', '').replace('🎞  ', '').replace('📷  ', '').replace('📋  ', '').replace('📜  ', '').replace('⚙  ', '')} 화면"
-                if self.nav_group.button(index)
-                else "준비됨"
-            )
-        )
+        self.stack.currentChanged.connect(self._update_status_and_icons)
 
         self._wire_signals()
+
+    def _refresh_nav_icons(self, theme: str) -> None:
+        is_light = str(theme).lower() == "light"
+        inactive_color = "#6e6e73" if is_light else "#98989d"
+        active_color = "#0071e3" if is_light else "#409cff"
+        for page_id, btn in self.nav_buttons.items():
+            icon_name = self._nav_icon_names.get(page_id)
+            if icon_name:
+                color = active_color if btn.isChecked() else inactive_color
+                btn.setIcon(load_svg_icon(icon_name, color=color, size=17))
+        if hasattr(self.home_page, "apply_icon_theme"):
+            self.home_page.apply_icon_theme(theme)
+
+    def _update_status_and_icons(self, index: int) -> None:
+        btn = self.nav_group.button(index)
+        if btn:
+            self.statusBar().showMessage(btn.text().strip())
+        else:
+            self.statusBar().showMessage("준비됨")
+        self._refresh_nav_icons(self.settings_manager.get("theme", "dark"))
 
     def _wire_signals(self) -> None:
         self.home_page.navigate_requested.connect(self.navigate_to_page)
@@ -235,10 +254,12 @@ class MainWindow(QMainWindow):
     def _apply_initial_theme(self) -> None:
         theme = self.settings_manager.get("theme", "dark")
         apply_theme(self, theme)
+        self._refresh_nav_icons(theme)
 
     def _on_settings_updated(self, settings: dict) -> None:
         theme = settings.get("theme", "dark")
         apply_theme(self, theme)
+        self._refresh_nav_icons(theme)
 
         merged = self.settings_manager.get_all()
         merged.update(settings or {})

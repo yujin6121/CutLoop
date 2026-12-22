@@ -1,8 +1,12 @@
-"""UI 테마 및 스타일시트 로더."""
+"""UI 테마, 스타일시트 및 SVG 아이콘 로더."""
 
 from pathlib import Path
 
+from PySide6.QtCore import QByteArray, QRectF, Qt
+from PySide6.QtGui import QIcon, QPainter, QPixmap
+
 _STYLES_DIR = Path(__file__).resolve().parent.parent / "assets" / "styles"
+_ICONS_DIR = Path(__file__).resolve().parent.parent / "assets" / "icons"
 
 
 def _load_stylesheet(filename: str) -> str:
@@ -10,7 +14,8 @@ def _load_stylesheet(filename: str) -> str:
     qss_path = _STYLES_DIR / filename
     if qss_path.exists():
         try:
-            return qss_path.read_text(encoding="utf-8")
+            content = qss_path.read_text(encoding="utf-8")
+            return content.replace("__ICONS_DIR__", _ICONS_DIR.as_posix())
         except OSError:
             pass
     return ""
@@ -24,6 +29,37 @@ def get_dark_stylesheet() -> str:
 def get_light_stylesheet() -> str:
     """Light 테마 QSS 문자열을 반환한다."""
     return _load_stylesheet("light.qss")
+
+
+def load_svg_pixmap(name: str, color: str = "#8e8e93", size: int = 20) -> QPixmap:
+    """assets/icons/<name>.svg 를 지정 색상으로 렌더링해 QPixmap으로 반환한다."""
+    svg_path = _ICONS_DIR / f"{name}.svg"
+    pixmap = QPixmap(size * 2, size * 2)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    pixmap.setDevicePixelRatio(2.0)
+
+    if not svg_path.exists():
+        return pixmap
+
+    try:
+        from PySide6.QtSvg import QSvgRenderer
+
+        svg_text = svg_path.read_text(encoding="utf-8").replace("currentColor", color)
+        renderer = QSvgRenderer(QByteArray(svg_text.encode("utf-8")))
+        if not renderer.isValid():
+            return pixmap
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        renderer.render(painter, QRectF(0, 0, size, size))
+        painter.end()
+    except Exception:
+        pass
+    return pixmap
+
+
+def load_svg_icon(name: str, color: str = "#8e8e93", size: int = 18) -> QIcon:
+    """단색 SVG 아이콘을 QIcon으로 반환한다."""
+    return QIcon(load_svg_pixmap(name, color=color, size=size))
 
 
 def apply_theme(app_or_widget, theme_name: str = "dark") -> None:

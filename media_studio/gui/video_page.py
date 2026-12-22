@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QSplitter,
     QVBoxLayout,
     QWidget,
 )
@@ -59,13 +60,16 @@ class VideoPage(QWidget):
     def _init_ui(self) -> None:
         main_layout = QHBoxLayout(self)
         main_layout.setContentsMargins(16, 16, 16, 16)
-        main_layout.setSpacing(16)
+        main_layout.setSpacing(0)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal)
+        splitter.setChildrenCollapsible(False)
 
         # Left Column: Preview & Timeline
         left_widget = QWidget()
         left_layout = QVBoxLayout(left_widget)
-        left_layout.setContentsMargins(0, 0, 0, 0)
-        left_layout.setSpacing(12)
+        left_layout.setContentsMargins(0, 0, 8, 0)
+        left_layout.setSpacing(10)
 
         # File Bar
         file_bar = QHBoxLayout()
@@ -95,9 +99,9 @@ class VideoPage(QWidget):
         self.timeline_panel.preview_requested.connect(self._on_timeline_preview_requested)
         left_layout.addWidget(self.timeline_panel)
 
-        main_layout.addWidget(left_widget, stretch=5)
+        splitter.addWidget(left_widget)
 
-        # Right Column: Settings & Actions (반응형: 창 크기에 따라 폭 조절, 내용 잘림 없음)
+        # Right Column: Settings & Actions (반응형 인스펙터)
         right_scroll = QScrollArea()
         right_scroll.setWidgetResizable(True)
         right_scroll.setMinimumWidth(260)
@@ -107,16 +111,16 @@ class VideoPage(QWidget):
         right_widget = QWidget()
         right_widget.setMinimumWidth(0)
         right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(8, 0, 8, 0)
-        right_layout.setSpacing(14)
+        right_layout.setContentsMargins(6, 0, 6, 0)
+        right_layout.setSpacing(12)
 
         # Settings Group
         settings_group = QGroupBox("동영상 출력 설정")
         settings_form = QFormLayout(settings_group)
         self.settings_form = settings_form
-        settings_form.setSpacing(10)
+        settings_form.setSpacing(8)
         settings_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
-        settings_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapLongRows)
+        settings_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
 
         self.format_combo = QComboBox()
         self.format_combo.addItems(["MP4", "MKV", "WEBM"])
@@ -136,8 +140,9 @@ class VideoPage(QWidget):
         settings_form.addRow("출력 해상도:", self.resolution_combo)
 
         self.quality_combo = QComboBox()
-        self.quality_combo.addItems(["CRF 18 (고화질)", "CRF 23 (표준 균형)", "CRF 28 (저용량)", "사용자 비트레이트"])
-        settings_form.addRow("품질 / CRF:", self.quality_combo)
+        self.quality_combo.addItems(["고화질 (용량 큼 · 18)", "보통 화질 · 권장 (23)", "작은 용량 (28)", "사용자 비트레이트"])
+        self.quality_combo.setCurrentIndex(1)
+        settings_form.addRow("화질:", self.quality_combo)
         self.bitrate_spin = QSpinBox()
         self.bitrate_spin.setRange(100, 50000)
         self.bitrate_spin.setValue(4000)
@@ -150,14 +155,15 @@ class VideoPage(QWidget):
         # 포함한 폼 행 전체를 숨긴다.
         self.settings_form.setRowVisible(self.bitrate_spin, False)
 
-        self.stream_copy_check = QCheckBox("무손실 빠른 구간 자르기 (-c copy)")
+        self.stream_copy_check = QCheckBox("빠르게 자르기 (화질 유지)")
+        self.stream_copy_check.setToolTip("재인코딩 없이 선택한 구간만 빠르게 저장합니다 (-c copy)")
         self.stream_copy_check.toggled.connect(self._on_stream_copy_changed)
         settings_form.addRow(self.stream_copy_check)
 
         self.audio_include_combo = QComboBox()
         self.audio_include_combo.addItems(["영상 + 오디오 포함", "영상만 (음소거)", "오디오만 추출"])
         self.audio_include_combo.currentTextChanged.connect(self._on_audio_include_changed)
-        settings_form.addRow("오디오 포함:", self.audio_include_combo)
+        settings_form.addRow("저장할 내용:", self.audio_include_combo)
 
         right_layout.addWidget(settings_group)
 
@@ -205,7 +211,11 @@ class VideoPage(QWidget):
 
         right_layout.addStretch()
         right_scroll.setWidget(right_widget)
-        main_layout.addWidget(right_scroll, stretch=2)
+        splitter.addWidget(right_scroll)
+        splitter.setStretchFactor(0, 3)
+        splitter.setStretchFactor(1, 1)
+        splitter.setSizes([720, 320])
+        main_layout.addWidget(splitter)
 
     def _on_file_path_return(self) -> None:
         text = self.file_path_edit.text().strip()

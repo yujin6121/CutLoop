@@ -402,10 +402,10 @@ def test_theme_qss_gif_result_colors_are_theme_specific():
     dark_frame = dark.split("#gifResultFrame")[1].split("}")[0]
     light_frame = light.split("#gifResultFrame")[1].split("}")[0]
 
-    assert "#202024" in dark_frame
-    assert "#2e2e34" in dark_frame
+    assert "#1c1c1e" in dark_frame
+    assert "#2c2c2e" in dark_frame
     assert "#ffffff" in light_frame
-    assert "#d4d4d8" in light_frame
+    assert "#e5e5ea" in light_frame
 
     dark_preview = dark.split("#gifResultPreview")[1].split("}")[0]
     light_preview = light.split("#gifResultPreview")[1].split("}")[0]
