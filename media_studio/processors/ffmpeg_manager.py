@@ -7,6 +7,7 @@ FFmpeg와 FFprobe의 경로를 찾고, 설치된 버전을 확인하며,
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -74,13 +75,27 @@ class FFmpegManager:
         """사용자 지정 경로가 우선, 그 다음 PATH에서 찾는다."""
         if self.ffmpeg_path:
             return self.ffmpeg_path
+        bundled = self._bundled_tool("ffmpeg")
+        if bundled:
+            return bundled
         return find_program("ffmpeg")
 
     def _find_ffprobe(self) -> Optional[str]:
         """사용자 지정 경로가 우선, 그 다음 PATH에서 찾는다."""
         if self.ffprobe_path:
             return self.ffprobe_path
+        bundled = self._bundled_tool("ffprobe")
+        if bundled:
+            return bundled
         return find_program("ffprobe")
+
+    @staticmethod
+    def _bundled_tool(name: str) -> Optional[str]:
+        """PyInstaller 앱에 포함된 외부 도구를 찾는다."""
+        root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[2]))
+        suffix = ".exe" if os.name == "nt" else ""
+        candidates = (root / "ffmpeg" / f"{name}{suffix}", root / f"{name}{suffix}")
+        return next((str(p) for p in candidates if p.is_file()), None)
 
     @staticmethod
     def _get_version(ffmpeg_path: str) -> tuple[int, ...]:

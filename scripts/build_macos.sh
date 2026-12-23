@@ -14,6 +14,19 @@ if ! "$PYTHON_BIN" -c "import PyInstaller" >/dev/null 2>&1; then
   "$PYTHON_BIN" -m pip install --upgrade pyinstaller
 fi
 
+FFMPEG_DIR="${FFMPEG_DIR:-build/ffmpeg}"
+if [ ! -x "$FFMPEG_DIR/ffmpeg" ] || [ ! -x "$FFMPEG_DIR/ffprobe" ]; then
+  echo "[안내] 번들용 ffmpeg/ffprobe를 내려받습니다..."
+  mkdir -p "$FFMPEG_DIR"
+  TMP_DIR="$(mktemp -d)"
+  trap 'rm -rf "$TMP_DIR"' EXIT
+  curl -fL "https://evermeet.cx/ffmpeg/getrelease/zip" -o "$TMP_DIR/ffmpeg.zip"
+  curl -fL "https://evermeet.cx/ffmpeg/getrelease/ffprobe/zip" -o "$TMP_DIR/ffprobe.zip"
+  unzip -qo "$TMP_DIR/ffmpeg.zip" -d "$FFMPEG_DIR"
+  unzip -qo "$TMP_DIR/ffprobe.zip" -d "$FFMPEG_DIR"
+  chmod +x "$FFMPEG_DIR/ffmpeg" "$FFMPEG_DIR/ffprobe"
+fi
+
 echo "[1/2] CutLoop.app 빌드 중..."
 "$PYTHON_BIN" -m PyInstaller \
   --noconfirm \
@@ -21,6 +34,8 @@ echo "[1/2] CutLoop.app 빌드 중..."
   --windowed \
   --name "CutLoop" \
   --add-data "media_studio/assets:media_studio/assets" \
+  --add-binary "$FFMPEG_DIR/ffmpeg:ffmpeg" \
+  --add-binary "$FFMPEG_DIR/ffprobe:ffmpeg" \
   run.py
 
 echo "[2/2] CutLoop-macOS.dmg 생성 중..."

@@ -193,8 +193,8 @@ class UrlDownloadDialog(QDialog):
 
         self.setWindowTitle(window_title)
         # 고정 크기 대신 최소 크기 + 리사이즈 허용 (작은 화면/큰 글꼴에서도 잘리지 않음)
-        self.setMinimumSize(560, 480)
-        self.resize(620, 560)
+        self.setMinimumSize(600, 580)
+        self.resize(640, 620)
         self._init_ui()
         make_responsive(self)
         if auto_fetch and self.url:
@@ -316,7 +316,10 @@ class UrlDownloadDialog(QDialog):
         # Download Options Group
         self.opts_group = QGroupBox("다운로드 옵션")
         opts_form = QFormLayout(self.opts_group)
-        opts_form.setSpacing(10)
+        opts_form.setContentsMargins(16, 18, 16, 14)
+        opts_form.setHorizontalSpacing(14)
+        opts_form.setVerticalSpacing(12)
+        opts_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
 
         # Type radio
         type_row = QHBoxLayout()
