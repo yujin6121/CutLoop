@@ -128,9 +128,10 @@ class MainWindow(QMainWindow):
         logo_col.addWidget(subtitle_label)
         header_row.addWidget(self._logo_container, stretch=1)
 
-        self.sidebar_toggle_btn = QPushButton("»")
+        self.sidebar_toggle_btn = QPushButton("")
         self.sidebar_toggle_btn.setObjectName("sidebarToggleBtn")
-        self.sidebar_toggle_btn.setFixedSize(34, 32)
+        self.sidebar_toggle_btn.setFixedSize(36, 34)
+        self.sidebar_toggle_btn.setIconSize(self.sidebar_toggle_btn.iconSize().__class__(18, 18))
         self.sidebar_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.sidebar_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.sidebar_toggle_btn.setToolTip("사이드바 펼치기")
@@ -276,6 +277,8 @@ class MainWindow(QMainWindow):
             if icon_name:
                 color = active_color if btn.isChecked() else inactive_color
                 btn.setIcon(load_svg_icon(icon_name, color=color, size=17))
+        if hasattr(self, "sidebar_toggle_btn"):
+            self.sidebar_toggle_btn.setIcon(load_svg_icon("nav_sidebar", color=inactive_color, size=18))
         if hasattr(self.home_page, "apply_icon_theme"):
             self.home_page.apply_icon_theme(theme)
 
@@ -288,7 +291,6 @@ class MainWindow(QMainWindow):
         self._sidebar_collapsed = bool(collapsed)
         self.sidebar.setFixedWidth(60 if self._sidebar_collapsed else 176)
         self._logo_container.setVisible(not self._sidebar_collapsed)
-        self.sidebar_toggle_btn.setText("»" if self._sidebar_collapsed else "«")
         self.sidebar_toggle_btn.setToolTip("사이드바 펼치기" if self._sidebar_collapsed else "사이드바 접기")
 
         for page_id, btn in self.nav_buttons.items():
