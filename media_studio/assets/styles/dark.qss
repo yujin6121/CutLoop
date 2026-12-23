@@ -713,9 +713,8 @@ QLabel {
 }
 
 #historyEmptyFrame {
-    background-color: #1c1c1e;
-    border: 1px dashed #2c2c2e;
-    border-radius: 12px;
+    background-color: transparent;
+    border: none;
 }
 
 /* ===== Timeline Panel ===== */
