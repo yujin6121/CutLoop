@@ -527,8 +527,8 @@ class MainWindow(QMainWindow):
                 lambda _result, d=dialog: self._open_dialogs.remove(d) if d in self._open_dialogs else None
             )
             dialog.show()
-        dialog.raise_()
-        dialog.activateWindow()
+            dialog.raise_()
+            dialog.activateWindow()
             return
 
         dialog = UrlDownloadDialog(
