@@ -8,6 +8,7 @@ from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
@@ -354,6 +355,26 @@ class SettingsPage(QWidget):
         ffmpeg_layout.addLayout(btn_detect_layout)
 
         layout.addWidget(ffmpeg_group)
+
+        automation_group = QGroupBox("AI / 자동화 연동 (CLI · MCP)")
+        automation_layout = QVBoxLayout(automation_group)
+        automation_layout.setSpacing(8)
+
+        automation_desc = QLabel(
+            "터미널 명령(CLI)이나 AI 에이전트(MCP 서버)에서 CutLoop 기능을 호출할지 선택합니다. "
+            "체크를 해제하고 저장하면 외부 호출이 즉시 차단됩니다."
+        )
+        automation_desc.setObjectName("sectionDescription")
+        automation_desc.setWordWrap(True)
+        automation_layout.addWidget(automation_desc)
+
+        self.enable_cli_check = QCheckBox("CLI 실행 허용 (python -m media_studio.cli)")
+        automation_layout.addWidget(self.enable_cli_check)
+
+        self.enable_mcp_check = QCheckBox("MCP 서버 실행 허용 (python -m media_studio.mcp_server)")
+        automation_layout.addWidget(self.enable_mcp_check)
+
+        layout.addWidget(automation_group)
         layout.addStretch()
         return self._wrap_tab_scroll(tab)
 
@@ -531,6 +552,8 @@ class SettingsPage(QWidget):
         self.ffprobe_path_edit.setText(str(settings.get("ffprobe_path", "")))
         self.chzzk_nid_aut_edit.setText(str(settings.get("chzzk_nid_aut", "")))
         self.chzzk_nid_ses_edit.setText(str(settings.get("chzzk_nid_ses", "")))
+        self.enable_cli_check.setChecked(bool(settings.get("enable_cli", True)))
+        self.enable_mcp_check.setChecked(bool(settings.get("enable_mcp", True)))
         self._update_media_hints()
 
     def save_settings(self, show_dialog: bool = True) -> None:
@@ -550,6 +573,8 @@ class SettingsPage(QWidget):
             "ffprobe_path": self.ffprobe_path_edit.text().strip(),
             "chzzk_nid_aut": self.chzzk_nid_aut_edit.text().strip(),
             "chzzk_nid_ses": self.chzzk_nid_ses_edit.text().strip(),
+            "enable_cli": self.enable_cli_check.isChecked(),
+            "enable_mcp": self.enable_mcp_check.isChecked(),
         }
         self.settings_manager.update(updates)
 

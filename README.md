@@ -2,7 +2,8 @@
 
 YouTube 영상/재생목록, **치지직(CHZZK) 다시보기(VOD)·클립**, 그리고 로컬 미디어 파일을 다운로드하고 MP4, 오디오(MP3/Opus/FLAC), GIF, 이미지로 변환할 수 있는 데스크톱 앱입니다.
 
-> 자세한 사용법(치지직 쿠키 등록, 옵션 안내, 문제 해결 등)은 **[사용 설명서 (docs/USER_GUIDE.md)](docs/USER_GUIDE.md)** 를 참고하세요.
+> 자세한 사용법(치지직 쿠키 등록, 옵션 안내, 문제 해결 등)은 **[사용 설명서 (docs/USER_GUIDE.md)](docs/USER_GUIDE.md)**,  
+> AI 에이전트/자동화 연동은 **[CLI 및 MCP 가이드 (docs/CLI_AND_MCP.md)](docs/CLI_AND_MCP.md)** 를 참고하세요.
 
 ## 빠른 시작 (초보자용)
 
