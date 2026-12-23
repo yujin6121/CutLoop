@@ -12,6 +12,7 @@ import warnings
 from PySide6.QtCore import QThread, Qt, Signal
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -91,6 +92,7 @@ class DownloadWorker(QThread):
         is_audio_only: bool,
         output_template: Optional[str] = None,
         audio_format: str = "mp3",
+        download_subtitles: bool = False,
         parent: Optional[object] = None,
     ) -> None:
         super().__init__(parent)
@@ -100,6 +102,7 @@ class DownloadWorker(QThread):
         self.is_audio_only = is_audio_only
         self.output_template = output_template
         self.audio_format = audio_format
+        self.download_subtitles = download_subtitles
         self._is_cancelled = False
 
     def is_set(self) -> bool:
@@ -129,6 +132,7 @@ class DownloadWorker(QThread):
                     output_template=self.output_template,
                     progress_callback=_hook,
                     cancel_event=self,
+                    download_subtitles=self.download_subtitles,
                 )
 
             if res.success and res.output_path:
@@ -332,6 +336,15 @@ class UrlDownloadDialog(QDialog):
         self.quality_combo.addItem("최고 화질 (Best)")
         opts_form.addRow("영상 화질:", self.quality_combo)
 
+        # Subtitles / Chat Log Checkbox
+        sub_text = (
+            "채팅 로그 자막 함께 저장 (.chat.srt)"
+            if self.platform == "chzzk"
+            else "자막 함께 저장 (.srt · 한국어/영어)"
+        )
+        self.subtitles_check = QCheckBox(sub_text)
+        opts_form.addRow("부가 저장:", self.subtitles_check)
+
         # Save Directory Row
         save_row = QHBoxLayout()
         self.save_dir_edit = QLineEdit(str(self.output_dir))
@@ -440,6 +453,7 @@ class UrlDownloadDialog(QDialog):
     def _on_type_toggled(self) -> None:
         is_video = self.radio_video.isChecked()
         self.quality_combo.setEnabled(is_video)
+        self.subtitles_check.setEnabled(is_video)
 
     def _browse_dir(self) -> None:
         d = QFileDialog.getExistingDirectory(self, "저장 폴더 선택", self.save_dir_edit.text())
@@ -476,6 +490,7 @@ class UrlDownloadDialog(QDialog):
             is_audio_only=is_audio,
             output_template=out_tmpl,
             audio_format=self.audio_format,
+            download_subtitles=(not is_audio) and self.subtitles_check.isChecked(),
         )
         self.download_worker.progress_updated.connect(self._on_download_progress)
         self.download_worker.download_finished.connect(self._on_download_finished)
@@ -508,6 +523,7 @@ class UrlDownloadDialog(QDialog):
             "audio_only": is_audio,
             "quality": quality,
             "format": self.audio_format,
+            "download_subtitles": (not is_audio) and self.subtitles_check.isChecked(),
             "output_template": f"{sanitize_filename(self.video_info.title)}.%(ext)s",
             "title": self.video_info.title,
         }

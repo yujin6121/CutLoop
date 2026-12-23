@@ -48,6 +48,7 @@ TOOLS: list[dict[str, Any]] = [
                 "audio_only": {"type": "boolean", "default": False, "description": "True이면 오디오만 추출"},
                 "audio_format": {"type": "string", "default": "mp3", "description": "오디오 포맷 (mp3, opus, flac, m4a, wav)"},
                 "bitrate": {"type": "string", "default": "320"},
+                "download_subtitles": {"type": "boolean", "default": False, "description": "True이면 YouTube 자막(.srt) 또는 치지직 채팅 로그(.chat.srt) 함께 저장"},
             },
             "required": ["url"],
         },

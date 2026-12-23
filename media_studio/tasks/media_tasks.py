@@ -235,6 +235,7 @@ class DownloadTask(Task):
                 progress_callback=lambda d: self.report_progress(
                     d.get("percent", 0) if isinstance(d, dict) else 0
                 ),
+                download_subtitles=bool(self.settings.get("download_subtitles", False)),
             )
         self.result = res
         if not res.success and not self.is_cancelled():

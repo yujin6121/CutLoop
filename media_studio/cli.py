@@ -51,6 +51,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_dl.add_argument("--audio-only", action="store_true", help="오디오만 추출")
     p_dl.add_argument("--audio-format", default="mp3", help="오디오 포맷 (mp3, opus, flac, m4a, wav)")
     p_dl.add_argument("--bitrate", default="320", help="오디오 비트레이트 (예: 320)")
+    p_dl.add_argument("--subtitles", action="store_true", help="자막(YouTube .srt) 또는 채팅 로그(치지직 .chat.srt) 함께 저장")
 
     # convert-video
     p_vid = sub.add_parser("convert-video", help="동영상 변환 및 구간 자르기")
@@ -139,6 +140,7 @@ def main(argv: Optional[list[str]] = None) -> int:
                 audio_only=args.audio_only,
                 audio_format=args.audio_format,
                 bitrate=args.bitrate,
+                download_subtitles=args.subtitles,
             )
         elif args.command == "convert-video":
             result = service.convert_video(

@@ -233,3 +233,115 @@ seg0.ts
     assert "-headers" in args
     headers_val = args[args.index("-headers") + 1]
     assert "Cookie: NID_AUT=a1; NID_SES=s2" in headers_val
+
+
+def test_chzzk_parallel_range_download_reassembles_bytes(tmp_path):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    import threading
+
+    payload = bytes(range(256)) * (10 * 1024)  # 2.5MB (> 2MB threshold)
+
+    class RangeHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            rng = self.headers.get("Range")
+            if rng and rng.startswith("bytes="):
+                s_str, e_str = rng[6:].split("-", 1)
+                start = int(s_str)
+                end = int(e_str) if e_str else len(payload) - 1
+                chunk = payload[start : end + 1]
+                self.send_response(206)
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Content-Range", f"bytes {start}-{end}/{len(payload)}")
+                self.send_header("Content-Length", str(len(chunk)))
+                self.end_headers()
+                self.wfile.write(chunk)
+            else:
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        def log_message(self, format, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), RangeHandler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        dl = ChzzkDownloader(output_dir=str(tmp_path))
+        out = tmp_path / "reassembled.bin"
+        progress_events = []
+        dl._download_file_parallel(
+            f"http://127.0.0.1:{port}/video.mp4",
+            out,
+            progress_callback=progress_events.append,
+            cancel_event=None,
+            max_workers=4,
+            chunk_size=512 * 1024,
+        )
+        assert out.read_bytes() == payload
+        assert progress_events and progress_events[-1]["downloaded_bytes"] == len(payload)
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_chzzk_chat_log_srt_export(monkeypatch, tmp_path):
+    dl = ChzzkDownloader(output_dir=str(tmp_path))
+    pages = {
+        0: {
+            "content": {
+                "nextPlayerMessageTime": 5000,
+                "videoChats": [
+                    {"playerMessageTime": 1500, "profile": json.dumps({"nickname": "유저A"}), "content": "안녕하세요"},
+                ],
+            }
+        },
+        5000: {
+            "content": {
+                "nextPlayerMessageTime": None,
+                "videoChats": [
+                    {"playerMessageTime": 62000, "profile": json.dumps({"nickname": "유저B"}), "content": "ㅋㅋㅋ"},
+                ],
+            }
+        },
+    }
+
+    def fake_get(url, **kwargs):
+        cursor = int(url.split("playerMessageTime=")[-1])
+        return json.dumps(pages[cursor]).encode("utf-8")
+
+    monkeypatch.setattr(dl, "_http_get", fake_get)
+    srt_path = tmp_path / "vod.chat.srt"
+    res = dl.download_chat_log("https://chzzk.naver.com/video/12345", srt_path)
+    assert res == srt_path
+    text = srt_path.read_text(encoding="utf-8")
+    assert "00:00:01,500 --> 00:00:05,500" in text
+    assert "[유저A] 안녕하세요" in text
+    assert "00:01:02,000 --> 00:01:06,000" in text
+    assert "[유저B] ㅋㅋㅋ" in text
+
+
+def test_clipboard_banner_detects_urls(qapp):
+    window = MainWindow()
+    window._handled_clipboard_urls.clear()
+    qapp.clipboard().setText("https://chzzk.naver.com/video/987654")
+    window._check_clipboard_url()
+    assert window.clipboard_banner.isVisibleTo(window)
+    assert "치지직" in window.clipboard_banner_label.text()
+    assert window._clipboard_platform == "chzzk"
+
+    window._dismiss_clipboard_banner()
+    assert not window.clipboard_banner.isVisibleTo(window)
+    # 이미 닫은 URL은 다시 뜨지 않는다.
+    window._check_clipboard_url()
+    assert not window.clipboard_banner.isVisibleTo(window)
+
+    # YouTube URL 감지 확인
+    qapp.clipboard().setText("https://www.youtube.com/watch?v=dQw4w9WgXcQ")
+    window._check_clipboard_url()
+    assert window.clipboard_banner.isVisibleTo(window)
+    assert "YouTube" in window.clipboard_banner_label.text()
+    assert window._clipboard_platform == "youtube"
+    window._dismiss_clipboard_banner()

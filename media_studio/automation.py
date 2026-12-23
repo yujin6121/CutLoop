@@ -163,6 +163,7 @@ class AutomationService:
         audio_format: str = "mp3",
         bitrate: str = "320",
         output_template: Optional[str] = None,
+        download_subtitles: bool = False,
     ) -> dict[str, Any]:
         """YouTube 또는 치지직 URL을 다운로드한다."""
         clean_url = (url or "").strip()
@@ -198,6 +199,7 @@ class AutomationService:
                 url=clean_url,
                 quality=quality,
                 output_template=output_template,
+                download_subtitles=download_subtitles,
             )
 
         if res.success and res.output_path:

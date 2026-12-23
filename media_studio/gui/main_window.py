@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import Optional
 import uuid
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
@@ -51,7 +52,7 @@ from media_studio.tasks.media_tasks import (
 from media_studio.tasks.task import Task
 from media_studio.tasks.task_worker import TaskWorker
 from media_studio.utils.path_utils import ensure_dir
-from media_studio.utils.validators import is_chzzk_url, is_playlist_url, is_valid_url
+from media_studio.utils.validators import is_chzzk_url, is_playlist_url, is_valid_url, is_youtube_url
 
 
 @dataclass
@@ -203,10 +204,47 @@ class MainWindow(QMainWindow):
             make_responsive(page)
             self.stack.addWidget(page)
 
-        main_layout.addWidget(self.stack, stretch=1)
+        # 클립보드 URL 자동 감지 상태
+        self._clipboard_url: str = ""
+        self._clipboard_platform: str = "youtube"
+        self._handled_clipboard_urls: set[str] = set()
+
+        # 오른쪽 영역: 클립보드 감지 배너 + 메인 스택 위젯
+        content_col = QVBoxLayout()
+        content_col.setContentsMargins(0, 0, 0, 0)
+        content_col.setSpacing(0)
+
+        self.clipboard_banner = QFrame()
+        self.clipboard_banner.setObjectName("clipboardBanner")
+        banner_layout = QHBoxLayout(self.clipboard_banner)
+        banner_layout.setContentsMargins(16, 8, 14, 8)
+        banner_layout.setSpacing(10)
+
+        self.clipboard_banner_label = QLabel("")
+        self.clipboard_banner_label.setObjectName("clipboardBannerLabel")
+        self.clipboard_banner_label.setWordWrap(True)
+        banner_layout.addWidget(self.clipboard_banner_label, stretch=1)
+
+        self.clipboard_download_btn = QPushButton("바로 다운로드")
+        self.clipboard_download_btn.setProperty("primary", True)
+        self.clipboard_download_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clipboard_download_btn.clicked.connect(self._on_clipboard_download_clicked)
+        banner_layout.addWidget(self.clipboard_download_btn)
+
+        self.clipboard_dismiss_btn = QPushButton("닫기")
+        self.clipboard_dismiss_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clipboard_dismiss_btn.clicked.connect(self._dismiss_clipboard_banner)
+        banner_layout.addWidget(self.clipboard_dismiss_btn)
+
+        self.clipboard_banner.setVisible(False)
+        content_col.addWidget(self.clipboard_banner)
+
+        content_col.addWidget(self.stack, stretch=1)
+        main_layout.addLayout(content_col, stretch=1)
         self.stack.currentChanged.connect(self._update_status_and_icons)
 
         self._wire_signals()
+        self._init_clipboard_watcher()
 
     def _refresh_nav_icons(self, theme: str) -> None:
         is_light = str(theme).lower() == "light"
@@ -227,6 +265,62 @@ class MainWindow(QMainWindow):
         else:
             self.statusBar().showMessage("준비됨")
         self._refresh_nav_icons(self.settings_manager.get("theme", "dark"))
+
+    def _init_clipboard_watcher(self) -> None:
+        """클립보드 변경 감지를 연결한다 (현재 클립보드 값은 최초에 무시해 불필요한 팝업 방지)."""
+        app = QApplication.instance()
+        if app is None:
+            return
+        clipboard = app.clipboard()
+        if clipboard is None:
+            return
+        initial = (clipboard.text() or "").strip()
+        if initial:
+            self._handled_clipboard_urls.add(initial)
+        clipboard.dataChanged.connect(self._check_clipboard_url)
+
+    def changeEvent(self, event) -> None:
+        if event.type() == QEvent.Type.ActivationChange and self.isActiveWindow():
+            self._check_clipboard_url()
+        super().changeEvent(event)
+
+    def _check_clipboard_url(self) -> None:
+        app = QApplication.instance()
+        if app is None:
+            return
+        clipboard = app.clipboard()
+        if clipboard is None:
+            return
+        text = (clipboard.text() or "").strip()
+        if not text or text in self._handled_clipboard_urls or "\n" in text:
+            return
+        if is_chzzk_url(text):
+            platform = "chzzk"
+            platform_label = "치지직"
+        elif is_youtube_url(text):
+            platform = "youtube"
+            platform_label = "YouTube"
+        else:
+            return
+
+        self._clipboard_url = text
+        self._clipboard_platform = platform
+        preview_url = text if len(text) <= 68 else f"{text[:65]}..."
+        self.clipboard_banner_label.setText(f"복사한 {platform_label} 링크 감지: {preview_url}")
+        self.clipboard_banner.setVisible(True)
+
+    def _on_clipboard_download_clicked(self) -> None:
+        url = self._clipboard_url
+        platform = self._clipboard_platform
+        self._dismiss_clipboard_banner()
+        if url:
+            self.open_url_download_dialog(url, target_tab="video", platform=platform)
+
+    def _dismiss_clipboard_banner(self) -> None:
+        if self._clipboard_url:
+            self._handled_clipboard_urls.add(self._clipboard_url)
+        self._clipboard_url = ""
+        self.clipboard_banner.setVisible(False)
 
     def _wire_signals(self) -> None:
         self.home_page.navigate_requested.connect(self.navigate_to_page)

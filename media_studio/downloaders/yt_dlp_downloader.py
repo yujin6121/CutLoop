@@ -182,6 +182,8 @@ class YtDlpDownloader:
         quality: str = "best",
         progress_callback: Optional[Callable[[dict], None]] = None,
         cancel_event: Optional[object] = None,
+        download_subtitles: bool = False,
+        subtitle_langs: Optional[list[str]] = None,
     ) -> DownloadResult:
         """동영상을 다운로드하여 MP4로 저장한다."""
         if not url.strip():
@@ -243,6 +245,15 @@ class YtDlpDownloader:
             "no_warnings": True,
             "no_playlist": True,
         }
+        if download_subtitles:
+            langs = subtitle_langs or ["ko", "en"]
+            ydl_opts.update({
+                "writesubtitles": True,
+                "writeautomaticsub": True,
+                "subtitleslangs": langs,
+                "subtitlesformat": "srt/best",
+                "postprocessors": [{"key": "FFmpegSubtitlesConvertor", "format": "srt"}],
+            })
 
         try:
             with yt_dlp.YoutubeDL(ydl_opts) as ydl:

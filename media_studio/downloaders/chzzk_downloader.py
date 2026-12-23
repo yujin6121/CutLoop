@@ -6,9 +6,14 @@
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import re
+import shutil
 import subprocess
+import tempfile
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -590,13 +595,138 @@ class ChzzkDownloader:
             proc.kill()
             return False, str(e)
 
+    def _probe_range_support(self, stream_url: str) -> tuple[int, bool]:
+        """HTTP Range 분할 다운로드 지원 여부와 전체 크기를 확인한다."""
+        req = urllib.request.Request(
+            stream_url,
+            headers={"User-Agent": DEFAULT_USER_AGENT, "Range": "bytes=0-0"},
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+                status = getattr(resp, "status", resp.getcode())
+                content_range = resp.headers.get("Content-Range") or ""
+                if status == 206 and "/" in content_range:
+                    total_str = content_range.rsplit("/", 1)[-1].strip()
+                    if total_str.isdigit():
+                        return int(total_str), True
+                length = int(resp.headers.get("Content-Length") or 0)
+                accepts = (resp.headers.get("Accept-Ranges") or "").lower() == "bytes"
+                return length, accepts and length > 0
+        except Exception:
+            return 0, False
+
+    def _download_file_parallel(
+        self,
+        stream_url: str,
+        out_path: Path,
+        progress_callback: Optional[Callable[[dict], None]],
+        cancel_event: Optional[object],
+        max_workers: int = 8,
+        chunk_size: int = 4 * 1024 * 1024,
+        progress_range: tuple[float, float] = (0.0, 100.0),
+    ) -> None:
+        """HTTP Range 멀티스레드 분할 다운로드 (미지원/소용량 시 단일 스트림 폴백)."""
+        total_size, supports_range = self._probe_range_support(stream_url)
+        min_parallel_size = 2 * 1024 * 1024  # 2MB 미만은 단일 연결이 더 빠름
+
+        if not supports_range or total_size < min_parallel_size:
+            self._download_direct_mp4(
+                stream_url,
+                out_path,
+                progress_callback,
+                cancel_event,
+                progress_range=progress_range,
+            )
+            return
+
+        ranges: list[tuple[int, int]] = []
+        offset = 0
+        while offset < total_size:
+            end = min(total_size - 1, offset + chunk_size - 1)
+            ranges.append((offset, end))
+            offset = end + 1
+
+        # 파일 크기 미리 확보
+        with open(out_path, "wb") as f:
+            f.truncate(total_size)
+
+        start_ts = time.monotonic()
+        downloaded_bytes = 0
+        lock = threading.Lock()
+        p_start, p_end = progress_range
+
+        def _fetch_chunk(start_b: int, end_b: int) -> None:
+            nonlocal downloaded_bytes
+            last_err: Optional[Exception] = None
+            for attempt in range(3):
+                if cancel_event and getattr(cancel_event, "is_set", lambda: False)():
+                    raise DownloadCancelledException("사용자에 의해 다운로드가 취소되었습니다.")
+                try:
+                    req = urllib.request.Request(
+                        stream_url,
+                        headers={
+                            "User-Agent": DEFAULT_USER_AGENT,
+                            "Range": f"bytes={start_b}-{end_b}",
+                        },
+                    )
+                    with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp:
+                        write_pos = start_b
+                        while True:
+                            if cancel_event and getattr(cancel_event, "is_set", lambda: False)():
+                                raise DownloadCancelledException("사용자에 의해 다운로드가 취소되었습니다.")
+                            buf = resp.read(256 * 1024)
+                            if not buf:
+                                break
+                            with lock:
+                                with open(out_path, "r+b") as wf:
+                                    wf.seek(write_pos)
+                                    wf.write(buf)
+                                write_pos += len(buf)
+                                downloaded_bytes += len(buf)
+                                if progress_callback:
+                                    elapsed = max(0.05, time.monotonic() - start_ts)
+                                    speed = downloaded_bytes / elapsed
+                                    remain = max(0, total_size - downloaded_bytes)
+                                    eta = remain / speed if speed > 0 else None
+                                    ratio = min(1.0, downloaded_bytes / total_size)
+                                    percent = p_start + ratio * (p_end - p_start)
+                                    progress_callback({
+                                        "status": "downloading",
+                                        "percent": percent,
+                                        "downloaded_bytes": downloaded_bytes,
+                                        "total_bytes": total_size,
+                                        "speed": speed,
+                                        "eta": eta,
+                                    })
+                    return
+                except DownloadCancelledException:
+                    raise
+                except Exception as exc:
+                    last_err = exc
+                    if attempt < 2:
+                        time.sleep(0.5 * (attempt + 1))
+            raise RuntimeError(f"청크 다운로드 실패 ({start_b}-{end_b}): {last_err}")
+
+        workers = max(1, min(max_workers, len(ranges)))
+        try:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = [pool.submit(_fetch_chunk, s, e) for s, e in ranges]
+                for fut in as_completed(futures):
+                    fut.result()
+        except Exception:
+            out_path.unlink(missing_ok=True)
+            raise
+
     def _download_direct_mp4(
         self,
         stream_url: str,
         out_path: Path,
         progress_callback: Optional[Callable[[dict], None]],
         cancel_event: Optional[object],
+        progress_range: tuple[float, float] = (0.0, 100.0),
     ) -> None:
+        start_ts = time.monotonic()
+        p_start, p_end = progress_range
         req = urllib.request.Request(stream_url, headers={"User-Agent": DEFAULT_USER_AGENT})
         with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as resp, open(out_path, "wb") as f:
             total = int(resp.headers.get("Content-Length") or 0)
@@ -610,15 +740,90 @@ class ChzzkDownloader:
                 f.write(chunk)
                 downloaded += len(chunk)
                 if progress_callback:
-                    percent = (downloaded / total * 100.0) if total > 0 else 0.0
+                    elapsed = max(0.05, time.monotonic() - start_ts)
+                    speed = downloaded / elapsed
+                    ratio = (downloaded / total) if total > 0 else 0.0
+                    percent = p_start + min(1.0, ratio) * (p_end - p_start)
+                    eta = ((total - downloaded) / speed) if (total > 0 and speed > 0) else None
                     progress_callback(
                         {
                             "status": "downloading",
                             "percent": percent,
                             "downloaded_bytes": downloaded,
                             "total_bytes": total,
+                            "speed": speed,
+                            "eta": eta,
                         }
                     )
+
+    @staticmethod
+    def _format_srt_time(ms: int) -> str:
+        ms = max(0, int(ms))
+        h = ms // 3_600_000
+        m = (ms % 3_600_000) // 60_000
+        s = (ms % 60_000) // 1000
+        rem = ms % 1000
+        return f"{h:02d}:{m:02d}:{s:02d},{rem:03d}"
+
+    def download_chat_log(
+        self,
+        url: str,
+        output_path: Path,
+        cancel_event: Optional[object] = None,
+        max_pages: int = 2000,
+    ) -> Optional[Path]:
+        """치지직 VOD 채팅 로그를 .srt 자막 파일로 저장한다."""
+        content_type, content_no = extract_chzzk_content(url)
+        if content_type != "video" or not content_no:
+            return None
+
+        messages: list[tuple[int, str, str]] = []
+        next_ms: Optional[int] = 0
+        seen_cursors: set[int] = set()
+
+        for _ in range(max_pages):
+            if next_ms is None or next_ms in seen_cursors:
+                break
+            if cancel_event and getattr(cancel_event, "is_set", lambda: False)():
+                raise DownloadCancelledException("사용자에 의해 다운로드가 취소되었습니다.")
+            seen_cursors.add(next_ms)
+
+            chat_url = f"{CHZZK_API}/service/v1/videos/{content_no}/chats?playerMessageTime={next_ms}"
+            raw = self._http_get(chat_url, allowed_hosts=frozenset({"api.chzzk.naver.com"}))
+            content = json.loads(raw.decode("utf-8")).get("content") or {}
+            video_chats = content.get("videoChats") or []
+            for item in video_chats:
+                msg_text = (item.get("content") or "").strip()
+                if not msg_text:
+                    continue
+                msg_ms = int(item.get("playerMessageTime") or 0)
+                nickname = ""
+                profile_raw = item.get("profile")
+                if isinstance(profile_raw, str) and profile_raw:
+                    try:
+                        nickname = str(json.loads(profile_raw).get("nickname") or "")
+                    except Exception:
+                        nickname = ""
+                elif isinstance(profile_raw, dict):
+                    nickname = str(profile_raw.get("nickname") or "")
+                messages.append((msg_ms, nickname, msg_text))
+
+            next_val = content.get("nextPlayerMessageTime")
+            next_ms = int(next_val) if next_val is not None else None
+
+        if not messages:
+            return None
+
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        lines: list[str] = []
+        for idx, (msg_ms, nick, text) in enumerate(messages, start=1):
+            start_str = self._format_srt_time(msg_ms)
+            end_str = self._format_srt_time(msg_ms + 4000)
+            body = f"[{nick}] {text}" if nick else text
+            lines.append(f"{idx}\n{start_str} --> {end_str}\n{body}\n")
+
+        output_path.write_text("\n".join(lines), encoding="utf-8")
+        return output_path
 
     def _build_hls_aes_input_args(self, stream_url: str) -> list[str]:
         """AES-128 HLS 복호화용 FFmpeg 입력 인자를 구성한다.
@@ -652,8 +857,9 @@ class ChzzkDownloader:
         quality: str = "best",
         progress_callback: Optional[Callable[[dict], None]] = None,
         cancel_event: Optional[object] = None,
+        download_subtitles: bool = False,
     ) -> DownloadResult:
-        """치지직 VOD 또는 클립을 MP4로 다운로드한다."""
+        """치지직 VOD 또는 클립을 MP4로 고속 병렬 다운로드한다."""
         url_clean = url.strip()
         if not url_clean:
             return DownloadResult(success=False, url=url, error="URL이 비어 있습니다.")
@@ -665,7 +871,7 @@ class ChzzkDownloader:
             out_path.parent.mkdir(parents=True, exist_ok=True)
 
             if stream.mode == "mp4":
-                self._download_direct_mp4(stream.url, out_path, progress_callback, cancel_event)
+                self._download_file_parallel(stream.url, out_path, progress_callback, cancel_event)
             elif stream.mode == "dash":
                 if not self.ffmpeg_manager.ffmpeg_path:
                     return DownloadResult(
@@ -673,15 +879,32 @@ class ChzzkDownloader:
                         url=url_clean,
                         error="DASH 스트림 병합을 위해 FFmpeg가 필요합니다. 설정에서 FFmpeg 경로를 확인하세요.",
                     )
-                args = ["-y", "-i", stream.url]
-                if stream.audio_url:
-                    args += ["-i", stream.audio_url, "-c", "copy", "-movflags", "+faststart", str(out_path)]
-                else:
-                    args += ["-c", "copy", "-movflags", "+faststart", str(out_path)]
-                ok, err = self._run_ffmpeg_download(args, resolved.info.duration, progress_callback, cancel_event)
-                if not ok:
-                    out_path.unlink(missing_ok=True)
-                    return DownloadResult(success=False, url=url_clean, error=err)
+                tmp_dir = Path(tempfile.mkdtemp(prefix="cutloop_chzzk_"))
+                try:
+                    tmp_video = tmp_dir / "video.mp4"
+                    tmp_audio = tmp_dir / "audio.m4a"
+                    if stream.audio_url:
+                        self._download_file_parallel(
+                            stream.url, tmp_video, progress_callback, cancel_event, progress_range=(0.0, 82.0)
+                        )
+                        self._download_file_parallel(
+                            stream.audio_url, tmp_audio, progress_callback, cancel_event, progress_range=(82.0, 95.0)
+                        )
+                        args = [
+                            "-y", "-i", str(tmp_video), "-i", str(tmp_audio),
+                            "-c", "copy", "-movflags", "+faststart", str(out_path),
+                        ]
+                    else:
+                        self._download_file_parallel(
+                            stream.url, tmp_video, progress_callback, cancel_event, progress_range=(0.0, 95.0)
+                        )
+                        args = ["-y", "-i", str(tmp_video), "-c", "copy", "-movflags", "+faststart", str(out_path)]
+                    ok, err = self._run_ffmpeg_download(args, 0.0, None, cancel_event)
+                    if not ok:
+                        out_path.unlink(missing_ok=True)
+                        return DownloadResult(success=False, url=url_clean, error=err)
+                finally:
+                    shutil.rmtree(tmp_dir, ignore_errors=True)
             elif stream.mode == "hls_aes":
                 if not self.ffmpeg_manager.ffmpeg_path:
                     return DownloadResult(
@@ -708,6 +931,15 @@ class ChzzkDownloader:
                 if not ok:
                     out_path.unlink(missing_ok=True)
                     return DownloadResult(success=False, url=url_clean, error=err)
+
+            if download_subtitles and resolved.content_type == "video" and out_path.exists():
+                try:
+                    chat_srt = out_path.with_name(f"{out_path.stem}.chat.srt")
+                    self.download_chat_log(url_clean, chat_srt, cancel_event=cancel_event)
+                except DownloadCancelledException:
+                    raise
+                except Exception:
+                    pass
 
             if progress_callback:
                 progress_callback({"status": "downloading", "percent": 100.0})
@@ -781,6 +1013,15 @@ class ChzzkDownloader:
             if not ok:
                 out_path.unlink(missing_ok=True)
                 return DownloadResult(success=False, url=url_clean, error=err)
+
+            if download_subtitles and resolved.content_type == "video" and out_path.exists():
+                try:
+                    chat_srt = out_path.with_name(f"{out_path.stem}.chat.srt")
+                    self.download_chat_log(url_clean, chat_srt, cancel_event=cancel_event)
+                except DownloadCancelledException:
+                    raise
+                except Exception:
+                    pass
 
             if progress_callback:
                 progress_callback({"status": "downloading", "percent": 100.0})

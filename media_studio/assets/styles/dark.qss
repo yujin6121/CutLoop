@@ -717,6 +717,20 @@ QLabel {
     border: none;
 }
 
+/* ===== Clipboard Auto-Detect Banner ===== */
+
+#clipboardBanner {
+    background-color: #1c2430;
+    border-bottom: 1px solid #2a3a52;
+}
+
+#clipboardBannerLabel {
+    color: #e5f0ff;
+    font-size: 12px;
+    font-weight: 500;
+    background-color: transparent;
+}
+
 /* ===== Timeline Panel ===== */
 
 #timelinePanel {
