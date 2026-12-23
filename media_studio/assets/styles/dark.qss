@@ -79,13 +79,25 @@ QSplitter::handle:hover {
 #sidebarWidget {
     background-color: #1c1c1e;
     border-right: 1px solid #2c2c2e;
-    min-width: 148px;
-    max-width: 184px;
 }
 
 #sidebarHeader {
     background-color: transparent;
-    padding: 20px 16px 14px 16px;
+}
+
+#sidebarToggleBtn {
+    background-color: transparent;
+    color: #aeaeb2;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    padding: 0px;
+    font-size: 16px;
+    font-weight: 600;
+}
+
+#sidebarToggleBtn:hover {
+    background-color: #28282b;
+    color: #f5f5f7;
 }
 
 #appLogoTitle {
@@ -111,6 +123,12 @@ QSplitter::handle:hover {
     font-size: 13px;
     font-weight: 500;
     margin: 1px 10px;
+}
+
+#sidebarNavButton[collapsed="true"] {
+    text-align: center;
+    padding: 9px 0px;
+    margin: 1px 8px;
 }
 
 #sidebarNavButton:hover {

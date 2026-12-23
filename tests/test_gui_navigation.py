@@ -30,6 +30,17 @@ def test_main_window_pages_and_navigation(qapp):
         assert window.stack.currentIndex() == idx
         assert window.nav_buttons[key].isChecked() is True
 
+    # 사이드바 기본 접힘(아이콘 전용) → 토글 시 펼침/접힘 동작 확인
+    assert window._sidebar_collapsed is True
+    assert window.sidebar.width() == 60
+    assert window.nav_buttons["home"].text() == ""
+    window.sidebar_toggle_btn.click()
+    assert window._sidebar_collapsed is False
+    assert window.sidebar.width() == 176
+    assert "홈" in window.nav_buttons["home"].text()
+    window.sidebar_toggle_btn.click()
+    assert window._sidebar_collapsed is True
+
 
 def test_dark_stylesheet_exists_and_loads(qapp):
     sheet = get_dark_stylesheet()

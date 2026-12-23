@@ -102,25 +102,41 @@ class MainWindow(QMainWindow):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
 
-        # 1. 사이드바
+        # 1. 접이식 사이드바 (기본: 아이콘만 보이는 접힌 상태)
         self.sidebar = QFrame()
         self.sidebar.setObjectName("sidebarWidget")
+        self._sidebar_collapsed: bool = True
         sidebar_layout = QVBoxLayout(self.sidebar)
-        sidebar_layout.setContentsMargins(0, 0, 0, 16)
+        sidebar_layout.setContentsMargins(0, 10, 0, 14)
         sidebar_layout.setSpacing(4)
 
         header_widget = QWidget()
         header_widget.setObjectName("sidebarHeader")
-        header_layout = QVBoxLayout(header_widget)
-        header_layout.setContentsMargins(16, 18, 16, 12)
-        header_layout.setSpacing(2)
+        header_row = QHBoxLayout(header_widget)
+        header_row.setContentsMargins(10, 4, 10, 8)
+        header_row.setSpacing(6)
 
+        self._logo_container = QWidget()
+        logo_col = QVBoxLayout(self._logo_container)
+        logo_col.setContentsMargins(4, 0, 0, 0)
+        logo_col.setSpacing(1)
         logo_label = QLabel("CutLoop")
         logo_label.setObjectName("appLogoTitle")
-        subtitle_label = QLabel("미디어 저장 · 변환 도구")
+        subtitle_label = QLabel("미디어 도구")
         subtitle_label.setObjectName("appSubtitle")
-        header_layout.addWidget(logo_label)
-        header_layout.addWidget(subtitle_label)
+        logo_col.addWidget(logo_label)
+        logo_col.addWidget(subtitle_label)
+        header_row.addWidget(self._logo_container, stretch=1)
+
+        self.sidebar_toggle_btn = QPushButton("»")
+        self.sidebar_toggle_btn.setObjectName("sidebarToggleBtn")
+        self.sidebar_toggle_btn.setFixedSize(34, 32)
+        self.sidebar_toggle_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.sidebar_toggle_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sidebar_toggle_btn.setToolTip("사이드바 펼치기")
+        self.sidebar_toggle_btn.clicked.connect(self.toggle_sidebar)
+        header_row.addWidget(self.sidebar_toggle_btn, alignment=Qt.AlignmentFlag.AlignCenter)
+
         sidebar_layout.addWidget(header_widget)
 
         # Navigation Buttons Group
@@ -129,6 +145,7 @@ class MainWindow(QMainWindow):
 
         self.nav_buttons: dict[str, QPushButton] = {}
         self._nav_icon_names: dict[str, str] = {}
+        self._nav_labels: dict[str, str] = {}
         nav_items = [
             ("home", "홈", "nav_home"),
             ("download", "다운로드", "nav_download"),
@@ -144,21 +161,24 @@ class MainWindow(QMainWindow):
         for idx, (page_id, label_text, icon_name) in enumerate(nav_items):
             btn = QPushButton(f"  {label_text}")
             btn.setObjectName("sidebarNavButton")
+            btn.setToolTip(label_text)
             btn.setCheckable(True)
             btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            btn.setIconSize(btn.iconSize().__class__(17, 17))
+            btn.setIconSize(btn.iconSize().__class__(18, 18))
             if idx == 0:
                 btn.setChecked(True)
             self.nav_group.addButton(btn, idx)
             self.nav_buttons[page_id] = btn
             self._nav_icon_names[page_id] = icon_name
+            self._nav_labels[page_id] = label_text
             sidebar_layout.addWidget(btn)
 
             if page_id == "history":
                 sidebar_layout.addStretch()
 
         self.nav_group.idClicked.connect(self._on_nav_button_clicked)
+        self.set_sidebar_collapsed(True)
         main_layout.addWidget(self.sidebar)
 
         # 2. 메인 스택 위젯
@@ -259,10 +279,31 @@ class MainWindow(QMainWindow):
         if hasattr(self.home_page, "apply_icon_theme"):
             self.home_page.apply_icon_theme(theme)
 
+    def toggle_sidebar(self) -> None:
+        """사이드바 접기/펼치기를 전환한다."""
+        self.set_sidebar_collapsed(not self._sidebar_collapsed)
+
+    def set_sidebar_collapsed(self, collapsed: bool) -> None:
+        """사이드바를 아이콘 전용(접힘) 또는 텍스트 포함(펼침) 상태로 설정한다."""
+        self._sidebar_collapsed = bool(collapsed)
+        self.sidebar.setFixedWidth(60 if self._sidebar_collapsed else 176)
+        self._logo_container.setVisible(not self._sidebar_collapsed)
+        self.sidebar_toggle_btn.setText("»" if self._sidebar_collapsed else "«")
+        self.sidebar_toggle_btn.setToolTip("사이드바 펼치기" if self._sidebar_collapsed else "사이드바 접기")
+
+        for page_id, btn in self.nav_buttons.items():
+            label = self._nav_labels.get(page_id, "")
+            btn.setText("" if self._sidebar_collapsed else f"  {label}")
+            btn.setProperty("collapsed", "true" if self._sidebar_collapsed else "false")
+            style = btn.style()
+            style.unpolish(btn)
+            style.polish(btn)
+
     def _update_status_and_icons(self, index: int) -> None:
         btn = self.nav_group.button(index)
         if btn:
-            self.statusBar().showMessage(btn.text().strip())
+            label = btn.toolTip() or btn.text().strip()
+            self.statusBar().showMessage(label)
         else:
             self.statusBar().showMessage("준비됨")
         self._refresh_nav_icons(self.settings_manager.get("theme", "dark"))
