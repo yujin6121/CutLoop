@@ -87,7 +87,7 @@ class VideoPage(QWidget):
         left_layout.addWidget(self.preview_panel, stretch=1)
 
         # Timeline Trimming
-        self.timeline_panel = TimelinePanel()
+        self.timeline_panel = TimelinePanel(ffmpeg_manager=self.ffmpeg_manager)
         self.timeline_panel.preview_requested.connect(self._on_timeline_preview_requested)
         self.timeline_panel.seek_requested.connect(self.preview_panel.seek_seconds)
         left_layout.addWidget(self.timeline_panel)
@@ -392,7 +392,7 @@ class VideoPage(QWidget):
 
     def _on_media_loaded(self, path: str, info: MediaInfo) -> None:
         if info and info.duration:
-            self.timeline_panel.set_duration(info.duration)
+            self.timeline_panel.set_media(path, info.duration)
 
     def _on_timeline_preview_requested(self, start: float, end: float) -> None:
         self.preview_panel.play_range(start, end, loop=True)

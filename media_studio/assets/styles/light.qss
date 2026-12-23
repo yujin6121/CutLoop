@@ -719,10 +719,24 @@ QLabel {
 /* ===== Timeline Panel ===== */
 
 #timelinePanel {
+    background-color: transparent;
+    border: none;
+    padding: 0px;
+}
+
+#timecodeInput {
     background-color: #ffffff;
-    border: 1px solid #e5e5ea;
-    border-radius: 10px;
-    padding: 10px 12px;
+    color: #1d1d1f;
+    border: 1px solid #d2d2d7;
+    border-radius: 6px;
+    padding: 4px 6px;
+    font-family: "SF Mono", "Menlo", "Consolas", monospace;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+#timecodeInput:focus {
+    border-color: #0071e3;
 }
 
 #timelineTitle {
