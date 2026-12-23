@@ -22,6 +22,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "ffprobe_path": "",
     "chzzk_nid_aut": "",
     "chzzk_nid_ses": "",
+    "enable_notifications": True,
     "enable_cli": True,
     "enable_mcp": True,
 }

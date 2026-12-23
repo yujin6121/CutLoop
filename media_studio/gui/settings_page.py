@@ -112,6 +112,13 @@ class SettingsPage(QWidget):
         )
         appearance_form.addRow("최대 동시 작업", tasks_box)
 
+        self.enable_notifications_check = QCheckBox("작업 완료 시 OS 데스크톱 알림 표시")
+        notif_box, _ = self._field_with_hint(
+            self.enable_notifications_check,
+            "긴 다운로드나 변환이 백그라운드에서 끝나면 시스템 알림으로 알려줍니다.",
+        )
+        appearance_form.addRow("완료 알림", notif_box)
+
         layout.addWidget(appearance_group)
 
         storage_group = QGroupBox("저장 위치")
@@ -552,6 +559,7 @@ class SettingsPage(QWidget):
         self.ffprobe_path_edit.setText(str(settings.get("ffprobe_path", "")))
         self.chzzk_nid_aut_edit.setText(str(settings.get("chzzk_nid_aut", "")))
         self.chzzk_nid_ses_edit.setText(str(settings.get("chzzk_nid_ses", "")))
+        self.enable_notifications_check.setChecked(bool(settings.get("enable_notifications", True)))
         self.enable_cli_check.setChecked(bool(settings.get("enable_cli", True)))
         self.enable_mcp_check.setChecked(bool(settings.get("enable_mcp", True)))
         self._update_media_hints()
@@ -573,6 +581,7 @@ class SettingsPage(QWidget):
             "ffprobe_path": self.ffprobe_path_edit.text().strip(),
             "chzzk_nid_aut": self.chzzk_nid_aut_edit.text().strip(),
             "chzzk_nid_ses": self.chzzk_nid_ses_edit.text().strip(),
+            "enable_notifications": self.enable_notifications_check.isChecked(),
             "enable_cli": self.enable_cli_check.isChecked(),
             "enable_mcp": self.enable_mcp_check.isChecked(),
         }

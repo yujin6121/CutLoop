@@ -51,6 +51,7 @@ from media_studio.tasks.media_tasks import (
 )
 from media_studio.tasks.task import Task
 from media_studio.tasks.task_worker import TaskWorker
+from media_studio.utils.notifier import send_desktop_notification
 from media_studio.utils.path_utils import ensure_dir
 from media_studio.utils.validators import is_chzzk_url, is_playlist_url, is_valid_url, is_youtube_url
 
@@ -563,6 +564,13 @@ class MainWindow(QMainWindow):
             size_str=size_mb,
             entry_id=item.id,
         )
+        self._notify_desktop("CutLoop 다운로드 완료", f"{p.name} 다운로드가 완료되었습니다.")
+
+    def _notify_desktop(self, title: str, message: str) -> bool:
+        """설정이 켜져 있을 때만 OS 데스크톱 알림을 보낸다."""
+        if not self.settings_manager.get("enable_notifications", True):
+            return False
+        return send_desktop_notification(title, message)
 
     def load_local_media(self, file_path: str, target_page: Optional[str] = None) -> None:
         if not target_page:
@@ -780,6 +788,7 @@ class MainWindow(QMainWindow):
         if worker is not None:
             worker.deleteLater()
         self._task_meta.pop(task_id, None)
+        self._notify_desktop("CutLoop 작업 완료", f"{p.name if p else name} 저장이 완료되었습니다.")
         self._dispatch_pending_tasks()
 
     def _on_task_failed(self, task_id: str, name: str, error_msg: str, page_widget: QWidget) -> None:
@@ -802,6 +811,7 @@ class MainWindow(QMainWindow):
         if worker is not None:
             worker.deleteLater()
         self._task_meta.pop(task_id, None)
+        self._notify_desktop("CutLoop 작업 실패", f"{name}: {error_msg[:80]}")
         self._dispatch_pending_tasks()
 
     def _on_task_cancelled(self, task_id: str, name: str, page_widget: QWidget) -> None:
