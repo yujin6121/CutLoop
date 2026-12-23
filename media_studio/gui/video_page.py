@@ -116,6 +116,10 @@ class VideoPage(QWidget):
         self.format_combo.addItems(["MP4", "MKV", "WEBM"])
         self.format_combo.currentTextChanged.connect(self._on_format_changed)
         settings_form.addRow("출력 컨테이너:", self.format_combo)
+        self.format_hint_label = QLabel("")
+        self.format_hint_label.setObjectName("fieldHint")
+        self.format_hint_label.setWordWrap(True)
+        settings_form.addRow(self.format_hint_label)
 
         self.codec_combo = QComboBox()
         self.codec_combo.addItems([
@@ -123,7 +127,12 @@ class VideoPage(QWidget):
             "H.265 / HEVC (고효율)",
             "VP9 (WEBM 전용)",
         ])
+        self.codec_combo.currentTextChanged.connect(self._update_option_hints)
         settings_form.addRow("비디오 코덱:", self.codec_combo)
+        self.codec_hint_label = QLabel("")
+        self.codec_hint_label.setObjectName("fieldHint")
+        self.codec_hint_label.setWordWrap(True)
+        settings_form.addRow(self.codec_hint_label)
 
         self.resolution_combo = QComboBox()
         self.resolution_combo.addItems(["원본 유지", "2160p (4K)", "1440p (2K)", "1080p (FHD)", "720p (HD)", "480p (SD)", "360p"])
@@ -230,7 +239,24 @@ class VideoPage(QWidget):
         action_bar.addWidget(self.convert_btn)
 
         main_layout.addLayout(action_bar)
+        self._update_option_hints()
         self._update_options_summary()
+
+    def _update_option_hints(self) -> None:
+        fmt_hints = {
+            "MP4": "스마트폰·카톡·유튜브 어디서나 재생되는 가장 무난한 형식 (권장)",
+            "MKV": "고화질·자막 보관에 좋은 형식 (PC 플레이어 추천)",
+            "WEBM": "웹·디스코드 공유에 유리한 저용량 형식",
+        }
+        codec_text = self.codec_combo.currentText()
+        if "H.264" in codec_text:
+            codec_hint = "거의 모든 기기에서 문제없이 재생됩니다 (초보자 권장)."
+        elif "H.265" in codec_text:
+            codec_hint = "화질 대비 용량이 작지만 오래된 기기에서는 안 열릴 수 있습니다."
+        else:
+            codec_hint = "WEBM 파일용 고효율 코덱입니다."
+        self.format_hint_label.setText(fmt_hints.get(self.format_combo.currentText(), ""))
+        self.codec_hint_label.setText(codec_hint)
 
     def _open_options_dialog(self) -> None:
         self.options_dialog.exec()
@@ -316,6 +342,8 @@ class VideoPage(QWidget):
             self.codec_combo.setCurrentText("VP9 (WEBM 전용)")
         elif self.codec_combo.currentText().startswith("VP9"):
             self.codec_combo.setCurrentText("H.264 (호환성 최우선)")
+        if hasattr(self, "format_hint_label"):
+            self._update_option_hints()
 
         current = self.output_path_edit.text().strip()
         if current:

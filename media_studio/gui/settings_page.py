@@ -66,10 +66,18 @@ class SettingsPage(QWidget):
         self.theme_combo = QComboBox()
         self.theme_combo.addItems(["Dark", "Light"])
         appearance_form.addRow("테마:", self.theme_combo)
+        theme_hint = QLabel("Dark는 어두운 배경으로 눈이 편하고, Light는 밝은 배경입니다.")
+        theme_hint.setObjectName("fieldHint")
+        theme_hint.setWordWrap(True)
+        appearance_form.addRow("", theme_hint)
 
         self.max_tasks_spin = QSpinBox()
         self.max_tasks_spin.setRange(1, 4)
         appearance_form.addRow("최대 동시 작업 수:", self.max_tasks_spin)
+        tasks_hint = QLabel("한 번에 동시에 변환·다운로드할 개수입니다. 보통 1~2개가 안정적입니다.")
+        tasks_hint.setObjectName("fieldHint")
+        tasks_hint.setWordWrap(True)
+        appearance_form.addRow("", tasks_hint)
 
         layout.addWidget(appearance_group)
 
@@ -107,19 +115,39 @@ class SettingsPage(QWidget):
 
         self.video_format_combo = QComboBox()
         self.video_format_combo.addItems(["mp4", "mkv", "webm"])
+        self.video_format_combo.currentTextChanged.connect(self._update_media_hints)
         format_form.addRow("기본 동영상 포맷:", self.video_format_combo)
+        self.video_format_hint = QLabel("")
+        self.video_format_hint.setObjectName("fieldHint")
+        self.video_format_hint.setWordWrap(True)
+        format_form.addRow("", self.video_format_hint)
 
         self.audio_format_combo = QComboBox()
         self.audio_format_combo.addItems(["mp3", "opus", "flac"])
+        self.audio_format_combo.currentTextChanged.connect(self._update_media_hints)
         format_form.addRow("기본 오디오 포맷:", self.audio_format_combo)
+        self.audio_format_hint = QLabel("")
+        self.audio_format_hint.setObjectName("fieldHint")
+        self.audio_format_hint.setWordWrap(True)
+        format_form.addRow("", self.audio_format_hint)
 
         self.download_quality_combo = QComboBox()
         self.download_quality_combo.addItems(["best", "2160p", "1440p", "1080p", "720p", "480p", "360p"])
+        self.download_quality_combo.currentTextChanged.connect(self._update_media_hints)
         format_form.addRow("기본 다운로드 화질:", self.download_quality_combo)
+        self.download_quality_hint = QLabel("")
+        self.download_quality_hint.setObjectName("fieldHint")
+        self.download_quality_hint.setWordWrap(True)
+        format_form.addRow("", self.download_quality_hint)
 
         self.image_format_combo = QComboBox()
         self.image_format_combo.addItems(["png", "jpg", "webp"])
+        self.image_format_combo.currentTextChanged.connect(self._update_media_hints)
         format_form.addRow("기본 이미지 포맷:", self.image_format_combo)
+        self.image_format_hint = QLabel("")
+        self.image_format_hint.setObjectName("fieldHint")
+        self.image_format_hint.setWordWrap(True)
+        format_form.addRow("", self.image_format_hint)
 
         layout.addWidget(format_group)
 
@@ -131,6 +159,10 @@ class SettingsPage(QWidget):
         self.gif_fps_spin.setRange(1, 60)
         self.gif_fps_spin.setSuffix(" FPS")
         gif_form.addRow("기본 FPS:", self.gif_fps_spin)
+        gif_fps_hint = QLabel("초당 장면 수입니다. 높을수록 부드럽지만 용량이 커집니다 (보통 12~15 추천).")
+        gif_fps_hint.setObjectName("fieldHint")
+        gif_fps_hint.setWordWrap(True)
+        gif_form.addRow("", gif_fps_hint)
 
         size_row = QHBoxLayout()
         size_row.setSpacing(8)
@@ -147,10 +179,20 @@ class SettingsPage(QWidget):
         size_row.addWidget(self.gif_height_spin)
         size_row.addStretch()
         gif_form.addRow("기본 크기 (가로 × 세로):", size_row)
+        gif_size_hint = QLabel("크기가 작을수록 파일 용량이 크게 줄어듭니다 (기본 640×360 권장).")
+        gif_size_hint.setObjectName("fieldHint")
+        gif_size_hint.setWordWrap(True)
+        gif_form.addRow("", gif_size_hint)
 
         self.gif_colors_combo = QComboBox()
         self.gif_colors_combo.addItems(["256", "128", "64", "32", "16"])
         gif_form.addRow("기본 색상 수:", self.gif_colors_combo)
+        gif_colors_hint = QLabel("256은 가장 선명하고, 64~128은 화질을 적당히 유지하면서 용량을 줄입니다.")
+        gif_colors_hint.setObjectName("fieldHint")
+        gif_colors_hint.setWordWrap(True)
+        gif_form.addRow("", gif_colors_hint)
+
+        self._update_media_hints()
 
         layout.addWidget(gif_group)
         layout.addStretch()
@@ -219,6 +261,14 @@ class SettingsPage(QWidget):
         ffmpeg_group = QGroupBox("FFmpeg / FFprobe 경로")
         ffmpeg_layout = QVBoxLayout(ffmpeg_group)
         ffmpeg_layout.setSpacing(12)
+
+        ffmpeg_intro = QLabel(
+            "영상·오디오·GIF 변환을 처리하는 엔진입니다. 아래에 초록색 ✔ 표시가 보이면 "
+            "별도로 설정하지 않아도 바로 사용할 수 있습니다."
+        )
+        ffmpeg_intro.setObjectName("sectionDescription")
+        ffmpeg_intro.setWordWrap(True)
+        ffmpeg_layout.addWidget(ffmpeg_intro)
 
         ffmpeg_form = QFormLayout()
         ffmpeg_form.setSpacing(10)
@@ -301,6 +351,36 @@ class SettingsPage(QWidget):
 
         main_layout.addLayout(actions_layout)
         self.update_ffmpeg_status_ui()
+
+    def _update_media_hints(self) -> None:
+        video_hints = {
+            "mp4": "어디서나 재생되는 가장 무난한 형식 (권장 · 카카오톡/유튜브/스마트폰 호환)",
+            "mkv": "자막·고화질 영상 보관에 좋은 형식 (PC 플레이어 추천)",
+            "webm": "웹·디스코드 공유에 유리한 저용량 형식",
+        }
+        audio_hints = {
+            "mp3": "모든 기기에서 재생되는 가장 범용적인 음악 형식 (권장)",
+            "opus": "용량이 작고 음질이 좋은 최신 형식 (웹·디스코드 추천)",
+            "flac": "음질 손실이 없는 무손실 원본 형식 (파일 용량이 큼)",
+        }
+        quality_hints = {
+            "best": "영상에서 제공하는 가장 높은 화질로 자동 저장 (권장)",
+            "2160p": "4K 초고화질 — 매우 선명하지만 파일 용량이 큽니다",
+            "1440p": "QHD 고화질 — 큰 모니터에서 보기 좋습니다",
+            "1080p": "Full HD 표준 고화질 — 화질과 용량의 균형이 가장 좋습니다",
+            "720p": "HD 일반 화질 — 용량을 아끼면서 무난하게 감상할 수 있습니다",
+            "480p": "SD 저용량 화질 — 빠른 저장·공유용",
+            "360p": "최소 용량 화질 — 데이터/저장공간 절약용",
+        }
+        image_hints = {
+            "png": "깨짐 없이 선명한 무손실 이미지 (권장 · 글자/캡처에 좋음)",
+            "jpg": "파일 용량이 작아 공유하기 좋은 사진 형식",
+            "webp": "선명하면서도 용량이 작은 최신 웹 이미지 형식",
+        }
+        self.video_format_hint.setText(video_hints.get(self.video_format_combo.currentText(), ""))
+        self.audio_format_hint.setText(audio_hints.get(self.audio_format_combo.currentText(), ""))
+        self.download_quality_hint.setText(quality_hints.get(self.download_quality_combo.currentText(), ""))
+        self.image_format_hint.setText(image_hints.get(self.image_format_combo.currentText(), ""))
 
     def _clear_chzzk_cookies(self) -> None:
         self.chzzk_nid_aut_edit.clear()

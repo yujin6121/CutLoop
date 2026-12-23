@@ -109,6 +109,10 @@ class AudioPage(QWidget):
         self.format_combo.addItems(["MP3", "Opus", "FLAC", "원본 오디오 유지"])
         self.format_combo.currentTextChanged.connect(self._on_format_changed)
         settings_form.addRow("오디오 형식:", self.format_combo)
+        self.format_hint_label = QLabel("")
+        self.format_hint_label.setObjectName("fieldHint")
+        self.format_hint_label.setWordWrap(True)
+        settings_form.addRow(self.format_hint_label)
 
         self.bitrate_combo = QComboBox()
         self.bitrate_combo.addItems(["320 kbps (최고음질)", "256 kbps", "192 kbps (표준)", "128 kbps", "96 kbps", "64 kbps"])
@@ -194,7 +198,17 @@ class AudioPage(QWidget):
         action_bar.addWidget(self.extract_btn)
 
         main_layout.addLayout(action_bar)
+        self._update_format_hint()
         self._update_options_summary()
+
+    def _update_format_hint(self) -> None:
+        hints = {
+            "MP3": "모든 기기에서 재생되는 가장 범용적인 음악 형식 (권장)",
+            "Opus": "용량이 작으면서 음질이 좋은 최신 형식 (웹·디스코드 추천)",
+            "FLAC": "음질 손실 없는 무손실 원본 형식 (용량 큼)",
+            "원본 오디오 유지": "다시 변환하지 않고 영상 속 소리만 빠르게 그대로 꺼냅니다",
+        }
+        self.format_hint_label.setText(hints.get(self.format_combo.currentText(), ""))
 
     def _open_options_dialog(self) -> None:
         self.options_dialog.exec()
@@ -266,6 +280,8 @@ class AudioPage(QWidget):
         self.bitrate_combo.setEnabled(not is_stream_copy and "FLAC" not in fmt)
         self.sample_rate_combo.setEnabled(not is_stream_copy)
         self.channels_combo.setEnabled(not is_stream_copy)
+        if hasattr(self, "format_hint_label"):
+            self._update_format_hint()
 
         current = self.output_path_edit.text().strip()
         if current:

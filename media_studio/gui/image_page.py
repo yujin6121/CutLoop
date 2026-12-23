@@ -151,6 +151,10 @@ class ImagePage(QWidget):
         self.format_combo.addItems(["PNG (무손실 고화질)", "JPG / JPEG", "WEBP"])
         self.format_combo.currentTextChanged.connect(self._on_format_changed)
         fmt_form.addRow("이미지 형식:", self.format_combo)
+        self.format_hint_label = QLabel("")
+        self.format_hint_label.setObjectName("fieldHint")
+        self.format_hint_label.setWordWrap(True)
+        fmt_form.addRow(self.format_hint_label)
 
         self.resolution_combo = QComboBox()
         self.resolution_combo.addItems(["원본 해상도 유지", "1920px 너비", "1280px 너비", "640px 너비"])
@@ -235,7 +239,18 @@ class ImagePage(QWidget):
 
         main_layout.addLayout(action_bar)
         self._on_mode_toggled()
+        self._update_format_hint()
         self._update_options_summary()
+
+    def _update_format_hint(self) -> None:
+        text = self.format_combo.currentText()
+        if "PNG" in text:
+            hint = "화질 깨짐 없이 선명하게 저장됩니다 (권장 · 자막/화면 캡처에 좋음)."
+        elif "WEBP" in text:
+            hint = "선명하면서도 파일 용량이 작은 최신 웹 이미지 형식입니다."
+        else:
+            hint = "용량이 작아 공유하기 좋은 일반 사진 형식입니다."
+        self.format_hint_label.setText(hint)
 
     def _open_options_dialog(self) -> None:
         self.options_dialog.exec()
@@ -320,6 +335,8 @@ class ImagePage(QWidget):
 
     def _on_format_changed(self, text: str) -> None:
         self.quality_spin.setEnabled("PNG" not in text)
+        if hasattr(self, "format_hint_label"):
+            self._update_format_hint()
         if self.output_path_edit.text() and not self.radio_interval.isChecked():
             self.output_path_edit.setText(
                 str(Path(self.output_path_edit.text()).with_suffix(self._selected_extension()))
