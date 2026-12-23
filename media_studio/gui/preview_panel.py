@@ -210,18 +210,18 @@ class PreviewPanel(QWidget):
         info_layout = QHBoxLayout(self.info_frame)
         info_layout.setContentsMargins(8, 4, 8, 4)
 
-        self.info_title_label = QLabel("미디어: 선택된 파일 없음")
+        self.info_title_label = QLabel("")
         self.info_title_label.setObjectName("previewInfoTitle")
-        self.info_title_label.setWordWrap(True)
-        self.info_title_label.setMinimumWidth(0)
-        info_layout.addWidget(self.info_title_label, stretch=1)
+        self.info_title_label.setVisible(False)
+        info_layout.addWidget(self.info_title_label)
 
         self.info_meta_label = QLabel("")
         self.info_meta_label.setObjectName("previewInfoMeta")
         self.info_meta_label.setWordWrap(True)
-        self.info_meta_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
-        info_layout.addWidget(self.info_meta_label)
+        self.info_meta_label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        info_layout.addWidget(self.info_meta_label, stretch=1)
 
+        self.info_frame.setVisible(False)
         layout.addWidget(self.info_frame)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setToolTip("Space: 재생/일시정지, ←/→: 1초 이동, </>: 1프레임 이동")
@@ -358,13 +358,12 @@ class PreviewPanel(QWidget):
 
     def _update_info_ui(self) -> None:
         if not self.current_file_path:
-            self.info_title_label.setText("미디어: 선택된 파일 없음")
+            self.info_title_label.setText("")
             self.info_meta_label.setText("")
+            self.info_frame.setVisible(False)
             return
 
-        filename = Path(self.current_file_path).name
-        self.info_title_label.setText(f"📁 {filename}")
-
+        self.info_title_label.setText("")
         meta_parts = []
         if self.current_media_info:
             info = self.current_media_info
@@ -380,6 +379,7 @@ class PreviewPanel(QWidget):
                 meta_parts.append(format_time(info.duration))
 
         self.info_meta_label.setText(" | ".join(meta_parts))
+        self.info_frame.setVisible(bool(meta_parts))
 
     def toggle_play(self) -> None:
         """재생 / 일시정지 토글."""

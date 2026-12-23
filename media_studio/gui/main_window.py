@@ -50,7 +50,7 @@ from media_studio.tasks.media_tasks import (
 from media_studio.tasks.task import Task
 from media_studio.tasks.task_worker import TaskWorker
 from media_studio.utils.path_utils import ensure_dir
-from media_studio.utils.validators import is_playlist_url, is_valid_url
+from media_studio.utils.validators import is_chzzk_url, is_playlist_url, is_valid_url
 
 
 @dataclass
@@ -226,7 +226,7 @@ class MainWindow(QMainWindow):
 
     def _wire_signals(self) -> None:
         self.home_page.navigate_requested.connect(self.navigate_to_page)
-        self.home_page.url_submitted.connect(self._handle_url_submitted)
+        self.home_page.platform_url_submitted.connect(self._handle_platform_url_submitted)
         self.home_page.local_file_opened.connect(self.load_local_media)
         self.home_page.local_files_opened.connect(self.open_batch_convert_dialog)
         self.home_page.batch_requested.connect(self.open_batch_convert_dialog)
@@ -238,12 +238,6 @@ class MainWindow(QMainWindow):
         self.audio_page.convert_requested.connect(self._start_audio_task)
         self.gif_page.convert_requested.connect(self._start_gif_task)
         self.image_page.capture_requested.connect(self._start_image_task)
-
-        # URL download requests from pages
-        self.video_page.url_download_requested.connect(lambda u: self.open_url_download_dialog(u, "video"))
-        self.audio_page.url_download_requested.connect(lambda u: self.open_url_download_dialog(u, "audio"))
-        self.gif_page.url_download_requested.connect(lambda u: self.open_url_download_dialog(u, "gif"))
-        self.image_page.url_download_requested.connect(lambda u: self.open_url_download_dialog(u, "image"))
 
         self.history_page.clear_all_requested.connect(self.history_manager.clear)
 
@@ -304,16 +298,33 @@ class MainWindow(QMainWindow):
                 btn.setChecked(True)
 
     def _handle_url_submitted(self, url: str, target_tab: str) -> None:
-        self.open_url_download_dialog(url, target_tab)
+        platform = "chzzk" if is_chzzk_url(url) else "youtube"
+        self.open_url_download_dialog(url, target_tab, platform=platform)
 
-    def open_url_download_dialog(self, url: str, target_tab: str = "video") -> None:
-        """YouTube 및 온라인 영상 다운로드 팝업을 열고 다운로드 완료 시 페이지로 연동한다."""
+    def _handle_platform_url_submitted(self, url: str, target_tab: str, platform: str) -> None:
+        self.open_url_download_dialog(url, target_tab, platform=platform)
+
+    def _get_chzzk_cookies(self) -> Optional[dict[str, str]]:
+        nid_aut = str(self.settings_manager.get("chzzk_nid_aut", "")).strip()
+        nid_ses = str(self.settings_manager.get("chzzk_nid_ses", "")).strip()
+        cookies: dict[str, str] = {}
+        if nid_aut:
+            cookies["NID_AUT"] = nid_aut
+        if nid_ses:
+            cookies["NID_SES"] = nid_ses
+        return cookies or None
+
+    def open_url_download_dialog(self, url: str, target_tab: str = "video", platform: str = "youtube") -> None:
+        """YouTube 또는 치지직 영상 다운로드 팝업을 열고 다운로드 완료 시 페이지로 연동한다."""
+        selected_platform = (platform or "youtube").lower()
         clean_url = url.strip()
         if not clean_url:
             from PySide6.QtWidgets import QInputDialog
-            text, ok = QInputDialog.getText(
-                self, "YouTube URL 입력", "다운로드할 영상의 URL을 입력하세요:"
-            )
+            if selected_platform == "chzzk":
+                title, prompt = "치지직 URL 입력", "다운로드할 치지직 VOD/클립 URL을 입력하세요:"
+            else:
+                title, prompt = "YouTube URL 입력", "다운로드할 YouTube 영상/재생목록 URL을 입력하세요:"
+            text, ok = QInputDialog.getText(self, title, prompt)
             if not ok or not text.strip():
                 return
             clean_url = text.strip()
@@ -324,8 +335,18 @@ class MainWindow(QMainWindow):
             )
             return
 
+        if selected_platform == "chzzk" and not is_chzzk_url(clean_url):
+            QMessageBox.warning(
+                self,
+                "치지직 URL 오류",
+                "치지직 다시보기(VOD) 또는 클립 주소를 입력해주세요.\n"
+                "예: https://chzzk.naver.com/video/12345\n"
+                "예: https://chzzk.naver.com/clips/AbCdEf",
+            )
+            return
+
         out_dir = ensure_dir(self.settings_manager.get_output_directory())
-        if is_playlist_url(clean_url):
+        if selected_platform != "chzzk" and is_playlist_url(clean_url):
             dialog = PlaylistDownloadDialog(
                 url=clean_url,
                 output_dir=str(out_dir),
@@ -349,6 +370,8 @@ class MainWindow(QMainWindow):
             ffmpeg_manager=self.ffmpeg_manager,
             default_quality=str(self.settings_manager.get("download_quality", "best")),
             audio_format=str(self.settings_manager.get("default_audio_format", "mp3")),
+            platform=selected_platform,
+            chzzk_cookies=self._get_chzzk_cookies() if selected_platform == "chzzk" else None,
         )
         dialog.download_completed.connect(
             lambda file_path, tab=target_tab: self._on_url_download_completed(file_path, tab)
@@ -528,6 +551,7 @@ class MainWindow(QMainWindow):
             )
             if hasattr(page_widget, "progress_bar"):
                 page_widget.progress_bar.setValue(0)
+                page_widget.progress_bar.setVisible(False)
             if hasattr(page_widget, "status_label"):
                 page_widget.status_label.setText(f"대기 중: {task_name}")
 
@@ -550,6 +574,7 @@ class MainWindow(QMainWindow):
         page_widget = pending.page_widget
         if hasattr(page_widget, "progress_bar"):
             page_widget.progress_bar.setValue(10)
+            page_widget.progress_bar.setVisible(True)
         if hasattr(page_widget, "status_label"):
             page_widget.status_label.setText(f"변환 작업 진행 중: {pending.task_name}")
 
@@ -591,6 +616,7 @@ class MainWindow(QMainWindow):
         )
         if hasattr(page_widget, "progress_bar"):
             page_widget.progress_bar.setValue(percent)
+            page_widget.progress_bar.setVisible(True)
         if hasattr(page_widget, "status_label"):
             page_widget.status_label.setText(f"진행 중... {percent}%")
 
@@ -630,6 +656,7 @@ class MainWindow(QMainWindow):
 
         if hasattr(page_widget, "progress_bar"):
             page_widget.progress_bar.setValue(100)
+            page_widget.progress_bar.setVisible(False)
         if hasattr(page_widget, "status_label"):
             done_text = f"✔ 완료: {p.name if p else '성공'}"
             if task_type == "gif":
@@ -666,6 +693,7 @@ class MainWindow(QMainWindow):
         )
         if hasattr(page_widget, "progress_bar"):
             page_widget.progress_bar.setValue(0)
+            page_widget.progress_bar.setVisible(False)
         if hasattr(page_widget, "status_label"):
             page_widget.status_label.setText(f"✖ 실패: {error_msg[:120]}")
 
@@ -687,6 +715,7 @@ class MainWindow(QMainWindow):
         )
         if hasattr(page_widget, "progress_bar"):
             page_widget.progress_bar.setValue(0)
+            page_widget.progress_bar.setVisible(False)
         if hasattr(page_widget, "status_label"):
             page_widget.status_label.setText("작업이 취소되었습니다.")
 
@@ -743,6 +772,7 @@ class MainWindow(QMainWindow):
             )
             if hasattr(pending.page_widget, "progress_bar"):
                 pending.page_widget.progress_bar.setValue(0)
+                pending.page_widget.progress_bar.setVisible(False)
             if hasattr(pending.page_widget, "status_label"):
                 pending.page_widget.status_label.setText("작업이 취소되었습니다.")
             return

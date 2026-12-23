@@ -169,6 +169,35 @@ class SettingsPage(QWidget):
 
         scroll_layout.addWidget(ffmpeg_group)
 
+        # 4. 치지직 (CHZZK) 인증 쿠키
+        chzzk_group = QGroupBox("치지직 (CHZZK) 인증")
+        chzzk_layout = QVBoxLayout(chzzk_group)
+        chzzk_layout.setSpacing(10)
+
+        chzzk_desc = QLabel(
+            "연령 제한 또는 멤버십 전용 치지직 VOD를 받을 때만 입력하세요. "
+            "일반 다시보기와 클립은 쿠키 없이 다운로드할 수 있습니다."
+        )
+        chzzk_desc.setObjectName("sectionDescription")
+        chzzk_desc.setWordWrap(True)
+        chzzk_layout.addWidget(chzzk_desc)
+
+        chzzk_form = QFormLayout()
+        chzzk_form.setSpacing(10)
+
+        self.chzzk_nid_aut_edit = QLineEdit()
+        self.chzzk_nid_aut_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.chzzk_nid_aut_edit.setPlaceholderText("선택 사항 (NID_AUT 쿠키 값)")
+        chzzk_form.addRow("NID_AUT:", self.chzzk_nid_aut_edit)
+
+        self.chzzk_nid_ses_edit = QLineEdit()
+        self.chzzk_nid_ses_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.chzzk_nid_ses_edit.setPlaceholderText("선택 사항 (NID_SES 쿠키 값)")
+        chzzk_form.addRow("NID_SES:", self.chzzk_nid_ses_edit)
+
+        chzzk_layout.addLayout(chzzk_form)
+        scroll_layout.addWidget(chzzk_group)
+
         scroll_layout.addStretch()
         scroll_area.setWidget(scroll_widget)
         main_layout.addWidget(scroll_area)
@@ -284,6 +313,8 @@ class SettingsPage(QWidget):
 
         self.ffmpeg_path_edit.setText(str(settings.get("ffmpeg_path", "")))
         self.ffprobe_path_edit.setText(str(settings.get("ffprobe_path", "")))
+        self.chzzk_nid_aut_edit.setText(str(settings.get("chzzk_nid_aut", "")))
+        self.chzzk_nid_ses_edit.setText(str(settings.get("chzzk_nid_ses", "")))
 
     def save_settings(self, show_dialog: bool = True) -> None:
         updates = {
@@ -300,6 +331,8 @@ class SettingsPage(QWidget):
             "default_gif_colors": int(self.gif_colors_combo.currentText()),
             "ffmpeg_path": self.ffmpeg_path_edit.text().strip(),
             "ffprobe_path": self.ffprobe_path_edit.text().strip(),
+            "chzzk_nid_aut": self.chzzk_nid_aut_edit.text().strip(),
+            "chzzk_nid_ses": self.chzzk_nid_ses_edit.text().strip(),
         }
         self.settings_manager.update(updates)
 

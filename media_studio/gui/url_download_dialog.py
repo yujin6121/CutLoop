@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from media_studio.downloaders.chzzk_downloader import ChzzkDownloader
 from media_studio.downloaders.yt_dlp_downloader import OnlineVideoInfo, YtDlpDownloader
 from media_studio.gui.layout_utils import make_responsive
 from media_studio.gui.preview_panel import format_time
@@ -157,6 +158,8 @@ class UrlDownloadDialog(QDialog):
         ffmpeg_manager: Optional[FFmpegManager] = None,
         default_quality: str = "best",
         audio_format: str = "mp3",
+        platform: str = "youtube",
+        chzzk_cookies: Optional[dict[str, str]] = None,
     ) -> None:
         super().__init__(parent)
         self.url = url.strip()
@@ -164,16 +167,27 @@ class UrlDownloadDialog(QDialog):
         self.ffmpeg_manager = ffmpeg_manager
         self.default_quality = default_quality
         self.audio_format = audio_format.lower()
-        self.downloader = YtDlpDownloader(
-            output_dir=output_dir,
-            ffmpeg_manager=ffmpeg_manager,
-        )
+        self.platform = platform.lower() if platform else "youtube"
+        self.chzzk_cookies = dict(chzzk_cookies) if chzzk_cookies else None
+        if self.platform == "chzzk":
+            self.downloader = ChzzkDownloader(
+                output_dir=output_dir,
+                ffmpeg_manager=ffmpeg_manager,
+                cookies=self.chzzk_cookies,
+            )
+            window_title = "치지직 VOD 다운로드"
+        else:
+            self.downloader = YtDlpDownloader(
+                output_dir=output_dir,
+                ffmpeg_manager=ffmpeg_manager,
+            )
+            window_title = "YouTube 영상 다운로드"
         self.video_info: Optional[OnlineVideoInfo] = None
         self.fetch_worker: Optional[InfoFetchWorker] = None
         self.download_worker: Optional[DownloadWorker] = None
         self.downloaded_path: Optional[str] = None
 
-        self.setWindowTitle("YouTube 영상 다운로드")
+        self.setWindowTitle(window_title)
         # 고정 크기 대신 최소 크기 + 리사이즈 허용 (작은 화면/큰 글꼴에서도 잘리지 않음)
         self.setMinimumSize(560, 480)
         self.resize(620, 560)
@@ -332,7 +346,8 @@ class UrlDownloadDialog(QDialog):
         self.opts_group.setEnabled(False)  # Disabled until info loaded
 
         # Status & Progress Section
-        self.status_label = QLabel("유튜브 서버에서 영상 정보를 가져오는 중...")
+        server_label = "치지직" if self.platform == "chzzk" else "유튜브"
+        self.status_label = QLabel(f"{server_label} 서버에서 영상 정보를 가져오는 중...")
         self.status_label.setObjectName("urlDialogStatus")
         self.status_label.setWordWrap(True)
         self._set_status_state("loading")
@@ -488,6 +503,7 @@ class UrlDownloadDialog(QDialog):
 
         payload = {
             "url": self.url,
+            "platform": self.platform,
             "output_dir": str(out_dir),
             "audio_only": is_audio,
             "quality": quality,
@@ -495,6 +511,8 @@ class UrlDownloadDialog(QDialog):
             "output_template": f"{sanitize_filename(self.video_info.title)}.%(ext)s",
             "title": self.video_info.title,
         }
+        if self.platform == "chzzk" and self.chzzk_cookies:
+            payload["chzzk_cookies"] = dict(self.chzzk_cookies)
         self.queue_requested.emit(payload)
         self.accept()
 

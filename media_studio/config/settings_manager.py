@@ -20,6 +20,8 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "max_concurrent_tasks": 1,
     "ffmpeg_path": "",
     "ffprobe_path": "",
+    "chzzk_nid_aut": "",
+    "chzzk_nid_ses": "",
 }
 
 

@@ -11,7 +11,9 @@ from media_studio.processors.mp4_processor import Mp4Processor
 from media_studio.processors.audio_processor import AudioProcessor
 from media_studio.processors.gif_processor import GifProcessor
 from media_studio.processors.image_processor import ImageProcessor
+from media_studio.downloaders.chzzk_downloader import ChzzkDownloader
 from media_studio.downloaders.yt_dlp_downloader import YtDlpDownloader
+from media_studio.utils.validators import is_chzzk_url
 
 
 class VideoConvertTask(Task):
@@ -189,10 +191,21 @@ class DownloadTask(Task):
     ) -> None:
         super().__init__(signals)
         self.settings = settings
-        self.downloader = YtDlpDownloader(
-            output_dir=self.settings.get("output_dir", "data/downloads"),
-            ffmpeg_manager=ffmpeg_manager,
-        )
+        url = str(self.settings.get("url", ""))
+        platform = str(self.settings.get("platform") or ("chzzk" if is_chzzk_url(url) else "youtube")).lower()
+        self.platform = platform
+        output_dir = self.settings.get("output_dir", "data/downloads")
+        if platform == "chzzk":
+            self.downloader = ChzzkDownloader(
+                output_dir=output_dir,
+                ffmpeg_manager=ffmpeg_manager,
+                cookies=self.settings.get("chzzk_cookies") or None,
+            )
+        else:
+            self.downloader = YtDlpDownloader(
+                output_dir=output_dir,
+                ffmpeg_manager=ffmpeg_manager,
+            )
         self.result = None
 
     def run(self) -> None:

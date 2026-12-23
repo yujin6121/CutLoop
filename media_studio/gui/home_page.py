@@ -131,7 +131,8 @@ class DropZoneWidget(QFrame):
 class HomePage(QWidget):
     """홈 메인 페이지 (스크롤 가능, 작은 화면에서도 잘림 없음)."""
 
-    url_submitted = Signal(str, str)  # (url, target_tab)
+    url_submitted = Signal(str, str)  # (url, target_tab) — 기존 호환 (YouTube)
+    platform_url_submitted = Signal(str, str, str)  # (url, target_tab, platform)
     local_file_opened = Signal(str)  # file_path
     local_files_opened = Signal(list)  # list[file_path]
     batch_requested = Signal()
@@ -161,15 +162,40 @@ class HomePage(QWidget):
         title_label.setObjectName("homeTitle")
         layout.addWidget(title_label)
 
-        sub_label = QLabel("유튜브 링크를 붙여넣거나 파일을 끌어다 놓으면 바로 시작할 수 있어요.")
+        sub_label = QLabel("YouTube 또는 치지직 링크를 붙여넣거나 파일을 끌어다 놓으면 바로 시작할 수 있어요.")
         sub_label.setObjectName("sectionDescription")
         sub_label.setWordWrap(True)
         layout.addWidget(sub_label)
 
-        # URL Input Group
-        url_group = QGroupBox("링크로 가져오기")
+        # URL Input Group (YouTube / 치지직 분리 선택)
+        url_group = QGroupBox("링크로 다운로드")
         url_layout = QVBoxLayout(url_group)
         url_layout.setSpacing(10)
+
+        platform_row = QHBoxLayout()
+        platform_row.setSpacing(8)
+        self.youtube_fetch_btn = QPushButton("YouTube 다운로드")
+        self.youtube_fetch_btn.setToolTip("YouTube 영상 또는 재생목록을 yt-dlp로 다운로드합니다")
+        self.youtube_fetch_btn.setProperty("primary", True)
+        self.youtube_fetch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.youtube_fetch_btn.setMinimumWidth(140)
+        self.youtube_fetch_btn.clicked.connect(lambda: self._on_platform_fetch_clicked("youtube"))
+        # 기존 코드 호환용 별칭
+        self.fetch_btn = self.youtube_fetch_btn
+
+        self.chzzk_fetch_btn = QPushButton("치지직 다운로드")
+        self.chzzk_fetch_btn.setToolTip("치지직 다시보기(VOD) 또는 클립을 전용 다운로더로 받습니다")
+        self.chzzk_fetch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chzzk_fetch_btn.setMinimumWidth(140)
+        self.chzzk_fetch_btn.clicked.connect(lambda: self._on_platform_fetch_clicked("chzzk"))
+
+        platform_hint = QLabel("원하는 플랫폼 방식을 선택해 다운로드하세요.")
+        platform_hint.setObjectName("sectionDescription")
+        platform_row.addWidget(self.youtube_fetch_btn)
+        platform_row.addWidget(self.chzzk_fetch_btn)
+        platform_row.addSpacing(6)
+        platform_row.addWidget(platform_hint)
+        platform_row.addStretch()
 
         input_row = QHBoxLayout()
         input_row.setSpacing(10)
@@ -177,18 +203,12 @@ class HomePage(QWidget):
         self.url_edit = QLineEdit()
         self.url_edit.setAccessibleName("온라인 영상 URL")
         self.url_edit.setClearButtonEnabled(True)
-        self.url_edit.setPlaceholderText("YouTube 영상 또는 재생목록 링크를 붙여넣으세요")
+        self.url_edit.setPlaceholderText("YouTube 영상/재생목록 또는 치지직 VOD/클립 링크를 붙여넣으세요")
         self.url_edit.returnPressed.connect(self._on_fetch_clicked)
         input_row.addWidget(self.url_edit, stretch=1)
 
-        self.fetch_btn = QPushButton("불러오기")
-        self.fetch_btn.setToolTip("링크 정보를 확인하고 저장 옵션을 엽니다 (Enter)")
-        self.fetch_btn.setProperty("primary", True)
-        self.fetch_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.fetch_btn.setMinimumWidth(96)
-        self.fetch_btn.clicked.connect(self._on_fetch_clicked)
-        input_row.addWidget(self.fetch_btn)
         url_layout.addLayout(input_row)
+        url_layout.addLayout(platform_row)
 
         layout.addWidget(url_group)
 
@@ -264,14 +284,25 @@ class HomePage(QWidget):
         for _card, icon_label, icon_name in self._card_buttons:
             icon_label.setPixmap(load_svg_pixmap(icon_name, color=muted, size=20))
 
-    def _on_fetch_clicked(self) -> None:
+    def _on_platform_fetch_clicked(self, platform: str) -> None:
         url = self.url_edit.text().strip()
         if not url:
             self.url_edit.setFocus()
             self.url_edit.setToolTip("링크를 입력한 뒤 다시 시도하세요.")
-            QMessageBox.information(self, "링크 필요", "YouTube 영상이나 재생목록 링크를 입력해주세요.")
+            if platform == "chzzk":
+                QMessageBox.information(self, "링크 필요", "치지직 다시보기(VOD)나 클립 링크를 입력해주세요.")
+            else:
+                QMessageBox.information(self, "링크 필요", "YouTube 영상이나 재생목록 링크를 입력해주세요.")
             return
-        self.url_submitted.emit(url, "video")
+        self.platform_url_submitted.emit(url, "video", platform)
+        if platform == "youtube":
+            self.url_submitted.emit(url, "video")
+
+    def _on_fetch_clicked(self) -> None:
+        url = self.url_edit.text().strip()
+        from media_studio.utils.validators import is_chzzk_url
+        platform = "chzzk" if is_chzzk_url(url) else "youtube"
+        self._on_platform_fetch_clicked(platform)
 
     def _on_file_selected(self, file_path: str) -> None:
         self.local_file_opened.emit(file_path)

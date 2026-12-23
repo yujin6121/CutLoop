@@ -44,6 +44,35 @@ def is_playlist_url(url: str) -> bool:
     return bool(query.get("list"))
 
 
+def extract_chzzk_content(url: str) -> tuple[str | None, str | None]:
+    """치지직 VOD 또는 클립 URL에서 (type, content_no)를 추출한다.
+
+    chzzk.naver.com/video/{video_no}, chzzk.naver.com/clips/{clip_no} 형식을 허용하며,
+    www 서브도메인·후행 슬래시·쿼리스트링(?t=...)을 처리한다.
+    """
+    if not url or not isinstance(url, str):
+        return None, None
+    candidate = url.strip()
+    if not candidate:
+        return None, None
+    if not candidate.startswith(("http://", "https://")):
+        candidate = "https://" + candidate
+    match = re.fullmatch(
+        r"https?://(?:www\.)?chzzk\.naver\.com"
+        r"/(?P<content_type>video|clips)/(?P<content_no>\w+)/?(?:\?.*)?",
+        candidate,
+    )
+    if match:
+        return match.group("content_type"), match.group("content_no")
+    return None, None
+
+
+def is_chzzk_url(url: str) -> bool:
+    """치지직 VOD 또는 클립 URL인지 검증한다."""
+    content_type, content_no = extract_chzzk_content(url)
+    return bool(content_type and content_no)
+
+
 def sanitize_filename(filename: str, replacement: str = "_") -> str:
     """운영체제에서 파일명으로 사용할 수 없는 특수문자를 안전하게 대체한다."""
     if not filename:

@@ -261,14 +261,14 @@ def test_video_page_bitrate_row_shows_when_user_bitrate_selected(qapp):
 
         page.quality_combo.setCurrentText("사용자 비트레이트")
         assert page.settings_form.isRowVisible(page.bitrate_spin) is True
-        assert page.bitrate_spin.isVisibleTo(page)
-        assert label.isVisibleTo(page)
+        assert page.bitrate_spin.isVisibleTo(page.options_dialog)
+        assert label.isVisibleTo(page.options_dialog)
         assert page.bitrate_spin.isEnabled()
 
         page.quality_combo.setCurrentText("보통 화질 · 권장 (23)")
         assert page.settings_form.isRowVisible(page.bitrate_spin) is False
-        assert not page.bitrate_spin.isVisibleTo(page)
-        assert not label.isVisibleTo(page)
+        assert not page.bitrate_spin.isVisibleTo(page.options_dialog)
+        assert not label.isVisibleTo(page.options_dialog)
         assert not page.bitrate_spin.isEnabled()
     finally:
         page.deleteLater()
