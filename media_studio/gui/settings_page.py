@@ -6,7 +6,7 @@
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
@@ -53,51 +53,76 @@ class SettingsPage(QWidget):
         scroll.setWidget(content)
         return scroll
 
+    @staticmethod
+    def _configure_form(form: QFormLayout) -> None:
+        """macOS 기본 중앙 정렬 여백을 없애고 왼쪽 정렬 + 확장 폭으로 맞춘다."""
+        form.setLabelAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        form.setFormAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
+        form.setHorizontalSpacing(14)
+        form.setVerticalSpacing(10)
+
+    @staticmethod
+    def _field_with_hint(control: QWidget | QHBoxLayout, hint_text: str = "") -> tuple[QWidget, QLabel]:
+        """입력 위젯 바로 아래에 간격 3px로 설명 라벨을 붙여 공간 낭비를 줄인다."""
+        box = QWidget()
+        box_layout = QVBoxLayout(box)
+        box_layout.setContentsMargins(0, 0, 0, 0)
+        box_layout.setSpacing(3)
+        if isinstance(control, QHBoxLayout):
+            box_layout.addLayout(control)
+        else:
+            box_layout.addWidget(control)
+        hint = QLabel(hint_text)
+        hint.setObjectName("fieldHint")
+        hint.setWordWrap(True)
+        box_layout.addWidget(hint)
+        return box, hint
+
     def _build_general_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(14)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(12)
 
         appearance_group = QGroupBox("화면 및 작업")
         appearance_form = QFormLayout(appearance_group)
-        appearance_form.setSpacing(12)
+        self._configure_form(appearance_form)
 
         self.theme_combo = QComboBox()
         self.theme_combo.addItems(["Dark", "Light"])
-        appearance_form.addRow("테마:", self.theme_combo)
-        theme_hint = QLabel("Dark는 어두운 배경으로 눈이 편하고, Light는 밝은 배경입니다.")
-        theme_hint.setObjectName("fieldHint")
-        theme_hint.setWordWrap(True)
-        appearance_form.addRow("", theme_hint)
+        theme_box, _ = self._field_with_hint(
+            self.theme_combo, "Dark는 어두운 배경으로 눈이 편하고, Light는 밝은 배경입니다."
+        )
+        appearance_form.addRow("테마", theme_box)
 
         self.max_tasks_spin = QSpinBox()
         self.max_tasks_spin.setRange(1, 4)
-        appearance_form.addRow("최대 동시 작업 수:", self.max_tasks_spin)
-        tasks_hint = QLabel("한 번에 동시에 변환·다운로드할 개수입니다. 보통 1~2개가 안정적입니다.")
-        tasks_hint.setObjectName("fieldHint")
-        tasks_hint.setWordWrap(True)
-        appearance_form.addRow("", tasks_hint)
+        self.max_tasks_spin.setMaximumWidth(120)
+        tasks_box, _ = self._field_with_hint(
+            self.max_tasks_spin, "한 번에 동시에 변환·다운로드할 개수입니다. 보통 1~2개가 안정적입니다."
+        )
+        appearance_form.addRow("최대 동시 작업", tasks_box)
 
         layout.addWidget(appearance_group)
 
         storage_group = QGroupBox("저장 위치")
         storage_form = QFormLayout(storage_group)
-        storage_form.setSpacing(12)
+        self._configure_form(storage_form)
 
         output_dir_layout = QHBoxLayout()
+        output_dir_layout.setSpacing(8)
         self.output_dir_edit = QLineEdit()
         self.output_dir_edit.setPlaceholderText("기본 저장 폴더 경로")
         self.output_dir_btn = QPushButton("폴더 선택")
         self.output_dir_btn.clicked.connect(self._browse_output_dir)
         output_dir_layout.addWidget(self.output_dir_edit, stretch=1)
         output_dir_layout.addWidget(self.output_dir_btn)
-        storage_form.addRow("기본 저장 폴더:", output_dir_layout)
 
-        storage_hint = QLabel("다운로드 및 변환 결과 파일이 기본적으로 저장되는 폴더입니다.")
-        storage_hint.setObjectName("fieldHint")
-        storage_hint.setWordWrap(True)
-        storage_form.addRow("", storage_hint)
+        storage_box, _ = self._field_with_hint(
+            output_dir_layout, "다운로드 및 변환 결과 파일이 기본적으로 저장되는 폴더입니다."
+        )
+        storage_form.addRow("기본 저장 폴더", storage_box)
 
         layout.addWidget(storage_group)
         layout.addStretch()
@@ -106,66 +131,48 @@ class SettingsPage(QWidget):
     def _build_media_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(14)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(12)
 
         format_group = QGroupBox("출력 및 다운로드 기본값")
         format_form = QFormLayout(format_group)
-        format_form.setSpacing(12)
+        self._configure_form(format_form)
 
         self.video_format_combo = QComboBox()
         self.video_format_combo.addItems(["mp4", "mkv", "webm"])
         self.video_format_combo.currentTextChanged.connect(self._update_media_hints)
-        format_form.addRow("기본 동영상 포맷:", self.video_format_combo)
-        self.video_format_hint = QLabel("")
-        self.video_format_hint.setObjectName("fieldHint")
-        self.video_format_hint.setWordWrap(True)
-        format_form.addRow("", self.video_format_hint)
+        video_box, self.video_format_hint = self._field_with_hint(self.video_format_combo)
+        format_form.addRow("동영상 포맷", video_box)
 
         self.audio_format_combo = QComboBox()
         self.audio_format_combo.addItems(["mp3", "opus", "flac"])
         self.audio_format_combo.currentTextChanged.connect(self._update_media_hints)
-        format_form.addRow("기본 오디오 포맷:", self.audio_format_combo)
-        self.audio_format_hint = QLabel("")
-        self.audio_format_hint.setObjectName("fieldHint")
-        self.audio_format_hint.setWordWrap(True)
-        format_form.addRow("", self.audio_format_hint)
+        audio_box, self.audio_format_hint = self._field_with_hint(self.audio_format_combo)
+        format_form.addRow("오디오 포맷", audio_box)
 
         self.download_quality_combo = QComboBox()
         self.download_quality_combo.addItems(["best", "2160p", "1440p", "1080p", "720p", "480p", "360p"])
         self.download_quality_combo.currentTextChanged.connect(self._update_media_hints)
-        format_form.addRow("기본 다운로드 화질:", self.download_quality_combo)
-        self.download_quality_hint = QLabel("")
-        self.download_quality_hint.setObjectName("fieldHint")
-        self.download_quality_hint.setWordWrap(True)
-        format_form.addRow("", self.download_quality_hint)
+        quality_box, self.download_quality_hint = self._field_with_hint(self.download_quality_combo)
+        format_form.addRow("다운로드 화질", quality_box)
 
         self.image_format_combo = QComboBox()
         self.image_format_combo.addItems(["png", "jpg", "webp"])
         self.image_format_combo.currentTextChanged.connect(self._update_media_hints)
-        format_form.addRow("기본 이미지 포맷:", self.image_format_combo)
-        self.image_format_hint = QLabel("")
-        self.image_format_hint.setObjectName("fieldHint")
-        self.image_format_hint.setWordWrap(True)
-        format_form.addRow("", self.image_format_hint)
+        image_box, self.image_format_hint = self._field_with_hint(self.image_format_combo)
+        format_form.addRow("이미지 포맷", image_box)
 
         layout.addWidget(format_group)
 
         gif_group = QGroupBox("GIF 기본값")
         gif_form = QFormLayout(gif_group)
-        gif_form.setSpacing(12)
+        self._configure_form(gif_form)
 
+        gif_top_row = QHBoxLayout()
+        gif_top_row.setSpacing(8)
         self.gif_fps_spin = QSpinBox()
         self.gif_fps_spin.setRange(1, 60)
         self.gif_fps_spin.setSuffix(" FPS")
-        gif_form.addRow("기본 FPS:", self.gif_fps_spin)
-        gif_fps_hint = QLabel("초당 장면 수입니다. 높을수록 부드럽지만 용량이 커집니다 (보통 12~15 추천).")
-        gif_fps_hint.setObjectName("fieldHint")
-        gif_fps_hint.setWordWrap(True)
-        gif_form.addRow("", gif_fps_hint)
-
-        size_row = QHBoxLayout()
-        size_row.setSpacing(8)
         self.gif_width_spin = QSpinBox()
         self.gif_width_spin.setRange(160, 3840)
         self.gif_width_spin.setSingleStep(10)
@@ -174,26 +181,26 @@ class SettingsPage(QWidget):
         self.gif_height_spin.setRange(120, 2160)
         self.gif_height_spin.setSingleStep(10)
         self.gif_height_spin.setSuffix(" px")
-        size_row.addWidget(self.gif_width_spin)
-        size_row.addWidget(QLabel("×"))
-        size_row.addWidget(self.gif_height_spin)
-        size_row.addStretch()
-        gif_form.addRow("기본 크기 (가로 × 세로):", size_row)
-        gif_size_hint = QLabel("크기가 작을수록 파일 용량이 크게 줄어듭니다 (기본 640×360 권장).")
-        gif_size_hint.setObjectName("fieldHint")
-        gif_size_hint.setWordWrap(True)
-        gif_form.addRow("", gif_size_hint)
+        gif_top_row.addWidget(self.gif_fps_spin)
+        gif_top_row.addSpacing(8)
+        gif_top_row.addWidget(self.gif_width_spin)
+        gif_top_row.addWidget(QLabel("×"))
+        gif_top_row.addWidget(self.gif_height_spin)
+        gif_top_row.addStretch()
+
+        gif_size_box, _ = self._field_with_hint(
+            gif_top_row, "FPS가 높거나 크기가 클수록 부드럽고 선명하지만 용량이 커집니다 (기본 15 FPS · 640×360 권장)."
+        )
+        gif_form.addRow("FPS / 크기", gif_size_box)
 
         self.gif_colors_combo = QComboBox()
         self.gif_colors_combo.addItems(["256", "128", "64", "32", "16"])
-        gif_form.addRow("기본 색상 수:", self.gif_colors_combo)
-        gif_colors_hint = QLabel("256은 가장 선명하고, 64~128은 화질을 적당히 유지하면서 용량을 줄입니다.")
-        gif_colors_hint.setObjectName("fieldHint")
-        gif_colors_hint.setWordWrap(True)
-        gif_form.addRow("", gif_colors_hint)
+        gif_colors_box, _ = self._field_with_hint(
+            self.gif_colors_combo, "256은 가장 선명하고, 64~128은 화질을 유지하면서 용량을 줄입니다."
+        )
+        gif_form.addRow("색상 수", gif_colors_box)
 
         self._update_media_hints()
-
         layout.addWidget(gif_group)
         layout.addStretch()
         return self._wrap_tab_scroll(tab)
@@ -201,12 +208,12 @@ class SettingsPage(QWidget):
     def _build_chzzk_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(14)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(12)
 
         chzzk_group = QGroupBox("치지직 (CHZZK) 쿠키 인증")
         chzzk_layout = QVBoxLayout(chzzk_group)
-        chzzk_layout.setSpacing(12)
+        chzzk_layout.setSpacing(10)
 
         chzzk_desc = QLabel(
             "연령 제한 또는 멤버십 전용 치지직 다시보기(VOD)를 받을 때만 입력하세요. "
@@ -217,17 +224,17 @@ class SettingsPage(QWidget):
         chzzk_layout.addWidget(chzzk_desc)
 
         chzzk_form = QFormLayout()
-        chzzk_form.setSpacing(10)
+        self._configure_form(chzzk_form)
 
         self.chzzk_nid_aut_edit = QLineEdit()
         self.chzzk_nid_aut_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.chzzk_nid_aut_edit.setPlaceholderText("선택 사항 (NID_AUT 쿠키 값)")
-        chzzk_form.addRow("NID_AUT:", self.chzzk_nid_aut_edit)
+        chzzk_form.addRow("NID_AUT", self.chzzk_nid_aut_edit)
 
         self.chzzk_nid_ses_edit = QLineEdit()
         self.chzzk_nid_ses_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.chzzk_nid_ses_edit.setPlaceholderText("선택 사항 (NID_SES 쿠키 값)")
-        chzzk_form.addRow("NID_SES:", self.chzzk_nid_ses_edit)
+        chzzk_form.addRow("NID_SES", self.chzzk_nid_ses_edit)
 
         chzzk_layout.addLayout(chzzk_form)
 
@@ -255,12 +262,12 @@ class SettingsPage(QWidget):
     def _build_ffmpeg_tab(self) -> QWidget:
         tab = QWidget()
         layout = QVBoxLayout(tab)
-        layout.setContentsMargins(16, 16, 16, 16)
-        layout.setSpacing(14)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(12)
 
         ffmpeg_group = QGroupBox("FFmpeg / FFprobe 경로")
         ffmpeg_layout = QVBoxLayout(ffmpeg_group)
-        ffmpeg_layout.setSpacing(12)
+        ffmpeg_layout.setSpacing(10)
 
         ffmpeg_intro = QLabel(
             "영상·오디오·GIF 변환을 처리하는 엔진입니다. 아래에 초록색 ✔ 표시가 보이면 "
@@ -271,25 +278,27 @@ class SettingsPage(QWidget):
         ffmpeg_layout.addWidget(ffmpeg_intro)
 
         ffmpeg_form = QFormLayout()
-        ffmpeg_form.setSpacing(10)
+        self._configure_form(ffmpeg_form)
 
         self.ffmpeg_path_edit = QLineEdit()
         self.ffmpeg_path_edit.setPlaceholderText("비워 두면 자동 탐색")
         self.ffmpeg_browse_btn = QPushButton("찾아보기")
         self.ffmpeg_browse_btn.clicked.connect(self._browse_ffmpeg)
         ffmpeg_row = QHBoxLayout()
+        ffmpeg_row.setSpacing(8)
         ffmpeg_row.addWidget(self.ffmpeg_path_edit, stretch=1)
         ffmpeg_row.addWidget(self.ffmpeg_browse_btn)
-        ffmpeg_form.addRow("FFmpeg 실행 파일:", ffmpeg_row)
+        ffmpeg_form.addRow("FFmpeg", ffmpeg_row)
 
         self.ffprobe_path_edit = QLineEdit()
         self.ffprobe_path_edit.setPlaceholderText("비워 두면 자동 탐색")
         self.ffprobe_browse_btn = QPushButton("찾아보기")
         self.ffprobe_browse_btn.clicked.connect(self._browse_ffprobe)
         ffprobe_row = QHBoxLayout()
+        ffprobe_row.setSpacing(8)
         ffprobe_row.addWidget(self.ffprobe_path_edit, stretch=1)
         ffprobe_row.addWidget(self.ffprobe_browse_btn)
-        ffmpeg_form.addRow("FFprobe 실행 파일:", ffprobe_row)
+        ffmpeg_form.addRow("FFprobe", ffprobe_row)
 
         ffmpeg_layout.addLayout(ffmpeg_form)
 
@@ -315,17 +324,15 @@ class SettingsPage(QWidget):
 
     def _init_ui(self) -> None:
         main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(24, 24, 24, 20)
-        main_layout.setSpacing(14)
+        main_layout.setContentsMargins(20, 18, 20, 16)
+        main_layout.setSpacing(10)
 
+        header_row = QHBoxLayout()
         title_label = QLabel("프로그램 설정")
         title_label.setObjectName("sectionTitle")
-        main_layout.addWidget(title_label)
-
-        desc_label = QLabel("테마, 저장 경로, 기본 포맷, 치지직 인증, FFmpeg 환경을 탭별로 설정합니다.")
-        desc_label.setObjectName("sectionDescription")
-        desc_label.setWordWrap(True)
-        main_layout.addWidget(desc_label)
+        header_row.addWidget(title_label)
+        header_row.addStretch()
+        main_layout.addLayout(header_row)
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self._build_general_tab(), "일반")
@@ -481,6 +488,7 @@ class SettingsPage(QWidget):
         self.ffprobe_path_edit.setText(str(settings.get("ffprobe_path", "")))
         self.chzzk_nid_aut_edit.setText(str(settings.get("chzzk_nid_aut", "")))
         self.chzzk_nid_ses_edit.setText(str(settings.get("chzzk_nid_ses", "")))
+        self._update_media_hints()
 
     def save_settings(self, show_dialog: bool = True) -> None:
         updates = {
