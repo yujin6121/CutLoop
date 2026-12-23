@@ -14,7 +14,7 @@ from media_studio.gui.image_page import ImagePage
 from media_studio.gui.main_window import MainWindow
 from media_studio.gui.video_page import VideoPage
 from media_studio.tasks.task import Task
-from media_studio.utils.path_utils import resolve_directory, unique_path
+from media_studio.utils.path_utils import default_output_directory, resolve_directory, unique_path
 
 
 @pytest.fixture(scope="session")
@@ -51,7 +51,7 @@ def test_resolve_directory_falls_back_from_root_cwd(monkeypatch):
 
 def test_output_directory_uses_saved_setting(tmp_path):
     mgr = SettingsManager(data_dir=str(tmp_path / "settings"))
-    assert mgr.get_output_directory() == Path.cwd() / "CutLoop"
+    assert mgr.get_output_directory() == default_output_directory()
 
     target = tmp_path / "custom_out"
     mgr.update({"default_output_directory": str(target)})

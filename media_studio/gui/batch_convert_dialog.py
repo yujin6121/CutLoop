@@ -24,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from media_studio.gui.layout_utils import make_responsive
-from media_studio.utils.path_utils import unique_path
+from media_studio.utils.path_utils import default_output_directory, unique_path
 
 BATCH_PRESETS: list[tuple[str, str, str, dict]] = [
     ("MP4 동영상 변환 (H.264)", "video", ".mp4", {"video_codec": "libx264", "crf": 23, "include_audio": True}),
@@ -192,7 +192,11 @@ class BatchConvertDialog(QDialog):
     def build_queue_items(self) -> list[dict]:
         """현재 설정으로 대기열 작업 payload 목록을 생성한다."""
         task_type, ext, extra = self.preset_combo.currentData()
-        out_dir = Path(self.output_dir_edit.text().strip() or self.output_dir or "CutLoop")
+        out_dir = Path(
+            self.output_dir_edit.text().strip()
+            or self.output_dir
+            or str(default_output_directory())
+        )
         out_dir.mkdir(parents=True, exist_ok=True)
 
         items: list[dict] = []

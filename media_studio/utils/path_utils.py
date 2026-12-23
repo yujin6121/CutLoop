@@ -15,20 +15,28 @@ def ensure_dir(p: Optional[Path] = None) -> Path:
     return p
 
 
+def default_output_directory() -> Path:
+    """기본 저장 폴더(~/Downloads/CutLoop, Downloads가 없으면 ~/CutLoop)를 반환한다."""
+    downloads = Path.home() / "Downloads"
+    base = downloads if downloads.exists() else Path.home()
+    return base / "CutLoop"
+
+
 def resolve_directory(
     path: Optional[Union[str, Path]],
-    default: Union[str, Path] = "CutLoop",
+    default: Optional[Union[str, Path]] = None,
 ) -> Path:
     """사용자 설정 경로를 절대 경로로 변환한다.
 
-    빈 값이면 default를 사용하고, 상대 경로는 현재 작업 디렉터리 기준으로
-    해석한다. macOS 앱 번들 실행 등으로 작업 디렉터리가 루트(/)이거나
-    쓰기 불가능한 경우 ~/Downloads(없으면 홈 디렉터리) 기준으로 해석한다.
+    빈 값이면 default(지정하지 않으면 ~/Downloads/CutLoop)를 사용하고,
+    상대 경로는 현재 작업 디렉터리 기준으로 해석한다.
+    macOS 앱 번들 실행 등으로 작업 디렉터리가 루트(/)이거나 쓰기 불가능한 경우
+    ~/Downloads(없으면 홈 디렉터리) 기준으로 해석한다.
     디렉터리 자체는 만들지 않는다.
     """
     raw = str(path).strip() if path is not None else ""
     if not raw:
-        raw = str(default)
+        raw = str(default) if default is not None else str(default_output_directory())
     p = Path(os.path.expandvars(raw)).expanduser()
     if not p.is_absolute():
         base = Path.cwd()

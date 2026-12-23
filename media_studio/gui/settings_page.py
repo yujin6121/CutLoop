@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
 from media_studio import __version__
 from media_studio.config.settings_manager import SettingsManager
 from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.utils.path_utils import default_output_directory
 from media_studio.utils.updater import (
     RELEASES_PAGE_URL,
     UpdateCheckResult,
@@ -595,7 +596,9 @@ class SettingsPage(QWidget):
         if idx >= 0:
             self.theme_combo.setCurrentIndex(idx)
 
-        self.output_dir_edit.setText(str(settings.get("default_output_directory", "CutLoop")))
+        self.output_dir_edit.setText(
+            str(settings.get("default_output_directory", str(default_output_directory())))
+        )
         self.max_tasks_spin.setValue(int(settings.get("max_concurrent_tasks", 1)))
 
         v_fmt = str(settings.get("default_video_format", "mp4"))

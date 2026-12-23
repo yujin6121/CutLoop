@@ -6,9 +6,11 @@ import shutil
 from pathlib import Path
 from typing import Any, Optional
 
+from media_studio.utils.path_utils import default_output_directory
+
 DEFAULT_SETTINGS: dict[str, Any] = {
     "theme": "dark",
-    "default_output_directory": "CutLoop",
+    "default_output_directory": str(default_output_directory()),
     "default_video_format": "mp4",
     "default_audio_format": "mp3",
     "default_gif_fps": 15,
