@@ -571,6 +571,17 @@ QLabel {
     border-color: #c7c7cc;
 }
 
+#quickNavCardTitle {
+    font-weight: 600;
+    background-color: transparent;
+}
+
+#quickNavCardDesc {
+    font-size: 12px;
+    color: #6e6e73;
+    background-color: transparent;
+}
+
 /* ===== Timeline Panel ===== */
 
 #timelinePanel {

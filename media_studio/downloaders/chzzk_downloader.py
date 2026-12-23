@@ -31,6 +31,17 @@ VIDEOHUB_API = "https://api-videohub.naver.com"
 DEFAULT_USER_AGENT = "Mozilla/5.0"
 REQUEST_TIMEOUT = 15
 
+# MPEG-DASH SEA (ISO/IEC 23009-4) — AES-128-CBC + HTTP 키 시스템만 지원 (DRM 우회 미지원)
+_DASH_NS = {
+    "mpd": "urn:mpeg:dash:schema:mpd:2011",
+    "nvod": "urn:naver:vod:2020",
+    "sea": "urn:mpeg:dash:schema:sea:2012",
+}
+SEA_SCHEME_ID = "urn:mpeg:dash:sea:2012"
+SEA_AES_128_CBC = "urn:mpeg:dash:sea:aes128-cbc:2013"
+SEA_KEYSYS_HTTP = "urn:mpeg:dash:sea:keysys:http:2013"
+_SEA_KEY_HOSTS = frozenset({"api.chzzk.naver.com"})
+
 _TIME_RE = re.compile(r"time=(\d+):(\d+):(\d+(?:\.\d+)?)")
 _ATTR_RE = re.compile(r'([A-Z0-9-]+)=("([^"]*)"|[^,]*)')
 
@@ -68,7 +79,7 @@ class _TrustedCookieRedirectHandler(urllib.request.HTTPRedirectHandler):
 class _ResolvedStream:
     """다운로드 실행에 필요한 해석된 스트림 정보."""
 
-    mode: str  # "dash", "hls", "mp4"
+    mode: str  # "dash", "hls", "hls_aes", "mp4"
     url: str
     height: int = 0
     bandwidth: int = 0
@@ -207,6 +218,83 @@ def parse_hls_master_streams(master_text: str, master_url: str) -> list[_Resolve
     return sorted(dedup.values(), key=lambda s: s.height, reverse=True)
 
 
+def is_supported_sea_manifest(xml_text: str) -> bool:
+    """매니페스트가 지원하는 SEA 암호화(AES-128-CBC + HTTP 키)인지 판정한다.
+
+    Widevine/PlayReady 등 라이선스 서버형 DRM 요소가 하나라도 있으면 False를 반환한다.
+    """
+    root = ET.fromstring(xml_text)
+    found = False
+    for cp in root.findall(".//mpd:ContentProtection", namespaces=_DASH_NS):
+        if cp.get("schemeIdUri") != SEA_SCHEME_ID:
+            return False
+        enc = cp.find("sea:SegmentEncryption", namespaces=_DASH_NS)
+        keysys = cp.find("sea:KeySystem", namespaces=_DASH_NS)
+        if enc is None or keysys is None:
+            return False
+        if enc.get("encryptionSystemUrn") != SEA_AES_128_CBC:
+            return False
+        if keysys.get("keySystemUrn") != SEA_KEYSYS_HTTP:
+            return False
+        found = True
+    return found
+
+
+def parse_sea_streams(xml_text: str) -> list[_ResolvedStream]:
+    """SEA(AES-128) 암호화 매니페스트에서 nvod:m3u 기반 비디오 스트림 목록을 추출한다."""
+    root = ET.fromstring(xml_text)
+    m3u_attr = f"{{{_DASH_NS['nvod']}}}m3u"
+    dedup: dict[int, _ResolvedStream] = {}
+
+    for rep in root.findall(".//mpd:Representation", namespaces=_DASH_NS):
+        if rep.find("mpd:ContentProtection", namespaces=_DASH_NS) is None:
+            continue
+        width_str = rep.get("width")
+        height_str = rep.get("height")
+        m3u_url = rep.get(m3u_attr)
+        if not width_str or not height_str or not m3u_url:
+            continue
+        width = int(width_str)
+        height = int(height_str)
+        short_side = min(width, height) if (width and height) else height
+        if short_side <= 0:
+            continue
+        bandwidth = int(rep.get("bandwidth") or 0)
+        existing = dedup.get(short_side)
+        if existing is None or bandwidth > existing.bandwidth:
+            dedup[short_side] = _ResolvedStream(
+                mode="hls_aes",
+                url=m3u_url,
+                height=short_side,
+                bandwidth=bandwidth,
+                label=f"{short_side}p",
+            )
+
+    return sorted(dedup.values(), key=lambda s: s.height, reverse=True)
+
+
+def validate_hls_key_uris(playlist_text: str, playlist_url: str, allowed_hosts: Optional[frozenset[str]] = _SEA_KEY_HOSTS) -> None:
+    """HLS 플레이리스트의 #EXT-X-KEY URI가 안전한 HTTPS 및 허용 호스트인지 검사한다.
+
+    예외 메시지에 토큰·키 값은 절대 포함하지 않는다.
+    """
+    for raw_line in playlist_text.splitlines():
+        line = raw_line.strip()
+        if not line.startswith("#EXT-X-KEY:"):
+            continue
+        attrs = _parse_hls_attributes(line[len("#EXT-X-KEY:") :])
+        method = (attrs.get("METHOD") or "").upper()
+        if method == "NONE":
+            continue
+        if method != "AES-128":
+            raise RuntimeError(f"지원하지 않는 HLS 암호화 방식입니다: {method}")
+        key_uri = attrs.get("URI")
+        if not key_uri:
+            raise RuntimeError("HLS 암호화 키 URI가 비어 있습니다.")
+        abs_key_uri = urllib.parse.urljoin(playlist_url, key_uri)
+        _require_https_url(abs_key_uri, allowed_hosts)
+
+
 class ChzzkDownloader:
     """치지직 VOD 및 클립 전용 다운로더."""
 
@@ -296,13 +384,24 @@ class ChzzkDownloader:
                 "채널 멤버십 전용 VOD입니다. 시청 권한이 있는 계정의 치지직 쿠키를 등록해주세요."
             )
 
-        if encryption_type:
-            raise RuntimeError(
-                f"암호화된 VOD({encryption_type})는 현재 직접 다운로드를 지원하지 않습니다."
-            )
-
         streams: list[_ResolvedStream] = []
-        if live_rewind_json:
+        if encryption_type:
+            if not video_id or not in_key:
+                raise RuntimeError("암호화된 VOD 재생 키(videoId/inKey)를 가져오지 못했습니다.")
+            manifest_url = f"{NAVER_API}/neonplayer/vodplay/v2/playback/{video_id}?key={in_key}"
+            manifest_text = self._http_get(
+                manifest_url,
+                headers={"Accept": "application/dash+xml"},
+                allowed_hosts=frozenset({"apis.naver.com"}),
+            ).decode("utf-8", errors="replace")
+            if not is_supported_sea_manifest(manifest_text):
+                raise RuntimeError(
+                    f"지원하지 않는 암호화/DRM VOD({encryption_type})입니다."
+                )
+            streams = parse_sea_streams(manifest_text)
+            if not streams:
+                raise RuntimeError("AES-128 암호화 매니페스트에서 화질 정보를 찾지 못했습니다.")
+        elif live_rewind_json:
             rewind_data = json.loads(live_rewind_json)
             media = rewind_data.get("media") or []
             master_url = media[0].get("path") if media else None
@@ -521,6 +620,31 @@ class ChzzkDownloader:
                         }
                     )
 
+    def _build_hls_aes_input_args(self, stream_url: str) -> list[str]:
+        """AES-128 HLS 복호화용 FFmpeg 입력 인자를 구성한다.
+
+        인증 쿠키를 넘기기 전에 플레이리스트와 #EXT-X-KEY URI가
+        HTTPS 및 허용 호스트인지 먼저 검증한다.
+        """
+        _require_https_url(stream_url)
+        playlist_text = self._http_get(stream_url, send_cookies=bool(self.cookies)).decode(
+            "utf-8", errors="replace"
+        )
+        validate_hls_key_uris(playlist_text, stream_url)
+
+        header_lines = [f"User-Agent: {DEFAULT_USER_AGENT}"]
+        cookie_header = _build_cookie_header(self.cookies)
+        if cookie_header:
+            header_lines.append(f"Cookie: {cookie_header}")
+        headers_arg = "\r\n".join(header_lines) + "\r\n"
+
+        return [
+            "-allowed_extensions", "ALL",
+            "-protocol_whitelist", "file,http,https,tcp,tls,crypto",
+            "-headers", headers_arg,
+            "-i", stream_url,
+        ]
+
     def download_video(
         self,
         url: str,
@@ -554,6 +678,20 @@ class ChzzkDownloader:
                     args += ["-i", stream.audio_url, "-c", "copy", "-movflags", "+faststart", str(out_path)]
                 else:
                     args += ["-c", "copy", "-movflags", "+faststart", str(out_path)]
+                ok, err = self._run_ffmpeg_download(args, resolved.info.duration, progress_callback, cancel_event)
+                if not ok:
+                    out_path.unlink(missing_ok=True)
+                    return DownloadResult(success=False, url=url_clean, error=err)
+            elif stream.mode == "hls_aes":
+                if not self.ffmpeg_manager.ffmpeg_path:
+                    return DownloadResult(
+                        success=False,
+                        url=url_clean,
+                        error="AES-128 암호화 VOD 복호화를 위해 FFmpeg가 필요합니다. 설정에서 FFmpeg 경로를 확인하세요.",
+                    )
+                args = ["-y"] + self._build_hls_aes_input_args(stream.url) + [
+                    "-c", "copy", "-movflags", "+faststart", str(out_path)
+                ]
                 ok, err = self._run_ffmpeg_download(args, resolved.info.duration, progress_callback, cancel_event)
                 if not ok:
                     out_path.unlink(missing_ok=True)
@@ -631,7 +769,10 @@ class ChzzkDownloader:
             out_path = self._build_output_path(resolved.info.title, clean_fmt, output_template)
             out_path.parent.mkdir(parents=True, exist_ok=True)
 
-            args = ["-y", "-i", source_url, "-vn", "-c:a", codec_map[clean_fmt]]
+            if stream.mode == "hls_aes":
+                args = ["-y"] + self._build_hls_aes_input_args(source_url) + ["-vn", "-c:a", codec_map[clean_fmt]]
+            else:
+                args = ["-y", "-i", source_url, "-vn", "-c:a", codec_map[clean_fmt]]
             if clean_fmt in ("mp3", "opus", "m4a"):
                 args += ["-b:a", f"{clean_bitrate}k"]
             args.append(str(out_path))

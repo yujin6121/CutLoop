@@ -6,8 +6,11 @@ from PySide6.QtWidgets import QApplication
 
 from media_studio.downloaders.chzzk_downloader import (
     ChzzkDownloader,
+    is_supported_sea_manifest,
     parse_dash_streams,
     parse_hls_master_streams,
+    parse_sea_streams,
+    validate_hls_key_uris,
 )
 from media_studio.gui.home_page import HomePage
 from media_studio.gui.main_window import MainWindow
@@ -151,3 +154,78 @@ def test_url_download_dialog_and_task_platform_routing(qapp, tmp_path):
 
     yt_task = DownloadTask({"url": "https://www.youtube.com/watch?v=abc", "platform": "youtube"})
     assert not isinstance(yt_task.downloader, ChzzkDownloader)
+
+
+def test_sea_aes128_manifest_detection_and_parsing():
+    sea_mpd = """<?xml version="1.0" encoding="utf-8"?>
+    <MPD xmlns="urn:mpeg:dash:schema:mpd:2011"
+         xmlns:nvod="urn:naver:vod:2020"
+         xmlns:sea="urn:mpeg:dash:schema:sea:2012">
+      <Period>
+        <AdaptationSet mimeType="video/mp4">
+          <Representation id="v1080" width="1920" height="1080" bandwidth="8000000"
+                          nvod:m3u="https://cdn.example.com/1080p.m3u8">
+            <ContentProtection schemeIdUri="urn:mpeg:dash:sea:2012">
+              <sea:SegmentEncryption encryptionSystemUrn="urn:mpeg:dash:sea:aes128-cbc:2013" />
+              <sea:KeySystem keySystemUrn="urn:mpeg:dash:sea:keysys:http:2013" />
+            </ContentProtection>
+          </Representation>
+          <Representation id="v720" width="1280" height="720" bandwidth="4000000"
+                          nvod:m3u="https://cdn.example.com/720p.m3u8">
+            <ContentProtection schemeIdUri="urn:mpeg:dash:sea:2012">
+              <sea:SegmentEncryption encryptionSystemUrn="urn:mpeg:dash:sea:aes128-cbc:2013" />
+              <sea:KeySystem keySystemUrn="urn:mpeg:dash:sea:keysys:http:2013" />
+            </ContentProtection>
+          </Representation>
+        </AdaptationSet>
+      </Period>
+    </MPD>
+    """
+    assert is_supported_sea_manifest(sea_mpd) is True
+    streams = parse_sea_streams(sea_mpd)
+    assert [s.label for s in streams] == ["1080p", "720p"]
+    assert all(s.mode == "hls_aes" for s in streams)
+    assert streams[0].url == "https://cdn.example.com/1080p.m3u8"
+
+    drm_mpd = """<?xml version="1.0" encoding="utf-8"?>
+    <MPD xmlns="urn:mpeg:dash:schema:mpd:2011">
+      <Period>
+        <AdaptationSet mimeType="video/mp4">
+          <Representation id="v1080" width="1920" height="1080">
+            <ContentProtection schemeIdUri="urn:uuid:edef8ba9-79d6-4ace-a3c8-27dcd51d21ed" />
+          </Representation>
+        </AdaptationSet>
+      </Period>
+    </MPD>
+    """
+    assert is_supported_sea_manifest(drm_mpd) is False
+
+
+def test_validate_hls_key_uris_and_ffmpeg_args(monkeypatch, tmp_path):
+    valid_playlist = """#EXTM3U
+#EXT-X-KEY:METHOD=AES-128,URI="https://api.chzzk.naver.com/service/v1/key?token=abc"
+#EXTINF:4.0,
+seg0.ts
+"""
+    validate_hls_key_uris(valid_playlist, "https://cdn.example.com/1080p.m3u8")
+
+    bad_host_playlist = """#EXTM3U
+#EXT-X-KEY:METHOD=AES-128,URI="https://evil.example.com/key"
+"""
+    with pytest.raises(ValueError, match="허용되지 않은 호스트"):
+        validate_hls_key_uris(bad_host_playlist, "https://cdn.example.com/1080p.m3u8")
+
+    http_playlist = """#EXTM3U
+#EXT-X-KEY:METHOD=AES-128,URI="http://api.chzzk.naver.com/key"
+"""
+    with pytest.raises(ValueError, match="안전하지 않은 주소"):
+        validate_hls_key_uris(http_playlist, "https://cdn.example.com/1080p.m3u8")
+
+    dl = ChzzkDownloader(output_dir=str(tmp_path), cookies={"NID_AUT": "a1", "NID_SES": "s2"})
+    monkeypatch.setattr(dl, "_http_get", lambda url, **kwargs: valid_playlist.encode("utf-8"))
+    args = dl._build_hls_aes_input_args("https://cdn.example.com/1080p.m3u8")
+    assert "-allowed_extensions" in args
+    assert "ALL" in args
+    assert "-headers" in args
+    headers_val = args[args.index("-headers") + 1]
+    assert "Cookie: NID_AUT=a1; NID_SES=s2" in headers_val
