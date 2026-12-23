@@ -1,13 +1,17 @@
-"""설정 화면 (Settings Page)."""
+"""설정 화면 (Settings Page).
+
+일반, 미디어 기본값, 치지직 인증, 외부 도구(FFmpeg) 4개 탭으로 깔끔하게 분리해 관리한다.
+"""
 
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -16,6 +20,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -41,141 +46,128 @@ class SettingsPage(QWidget):
         self._init_ui()
         self.load_settings_to_ui()
 
-    def _init_ui(self) -> None:
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(24, 24, 24, 24)
-        main_layout.setSpacing(16)
+    def _wrap_tab_scroll(self, content: QWidget) -> QScrollArea:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(content)
+        return scroll
 
-        # Title
-        title_label = QLabel("프로그램 설정")
-        title_label.setObjectName("sectionTitle")
-        main_layout.addWidget(title_label)
+    def _build_general_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(14)
 
-        desc_label = QLabel("미디어 저장 경로, 기본 포맷, FFmpeg 환경을 설정합니다.")
-        desc_label.setObjectName("sectionDescription")
-        main_layout.addWidget(desc_label)
-
-        # Scroll Area for settings
-        scroll_area = QScrollArea()
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setFrameShape(QScrollArea.Shape.NoFrame)
-
-        scroll_widget = QWidget()
-        scroll_layout = QVBoxLayout(scroll_widget)
-        scroll_layout.setSpacing(16)
-
-        # 1. 일반 설정 (테마, 저장 경로)
-        general_group = QGroupBox("기본 설정")
-        general_form = QFormLayout(general_group)
-        general_form.setSpacing(12)
+        appearance_group = QGroupBox("화면 및 작업")
+        appearance_form = QFormLayout(appearance_group)
+        appearance_form.setSpacing(12)
 
         self.theme_combo = QComboBox()
         self.theme_combo.addItems(["Dark", "Light"])
-        general_form.addRow("테마:", self.theme_combo)
-
-        self.output_dir_edit = QLineEdit()
-        self.output_dir_btn = QPushButton("폴더 선택")
-        self.output_dir_btn.clicked.connect(self._browse_output_dir)
-        output_dir_layout = QHBoxLayout()
-        output_dir_layout.addWidget(self.output_dir_edit)
-        output_dir_layout.addWidget(self.output_dir_btn)
-        general_form.addRow("기본 저장 폴더:", output_dir_layout)
+        appearance_form.addRow("테마:", self.theme_combo)
 
         self.max_tasks_spin = QSpinBox()
         self.max_tasks_spin.setRange(1, 4)
-        general_form.addRow("최대 동시 작업 수:", self.max_tasks_spin)
+        appearance_form.addRow("최대 동시 작업 수:", self.max_tasks_spin)
 
-        scroll_layout.addWidget(general_group)
+        layout.addWidget(appearance_group)
 
-        # 2. 미디어 기본값
-        media_group = QGroupBox("미디어 기본 포맷 및 품질")
-        media_form = QFormLayout(media_group)
-        media_form.setSpacing(12)
+        storage_group = QGroupBox("저장 위치")
+        storage_form = QFormLayout(storage_group)
+        storage_form.setSpacing(12)
+
+        output_dir_layout = QHBoxLayout()
+        self.output_dir_edit = QLineEdit()
+        self.output_dir_edit.setPlaceholderText("기본 저장 폴더 경로")
+        self.output_dir_btn = QPushButton("폴더 선택")
+        self.output_dir_btn.clicked.connect(self._browse_output_dir)
+        output_dir_layout.addWidget(self.output_dir_edit, stretch=1)
+        output_dir_layout.addWidget(self.output_dir_btn)
+        storage_form.addRow("기본 저장 폴더:", output_dir_layout)
+
+        storage_hint = QLabel("다운로드 및 변환 결과 파일이 기본적으로 저장되는 폴더입니다.")
+        storage_hint.setObjectName("fieldHint")
+        storage_hint.setWordWrap(True)
+        storage_form.addRow("", storage_hint)
+
+        layout.addWidget(storage_group)
+        layout.addStretch()
+        return self._wrap_tab_scroll(tab)
+
+    def _build_media_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(14)
+
+        format_group = QGroupBox("출력 및 다운로드 기본값")
+        format_form = QFormLayout(format_group)
+        format_form.setSpacing(12)
 
         self.video_format_combo = QComboBox()
         self.video_format_combo.addItems(["mp4", "mkv", "webm"])
-        media_form.addRow("기본 동영상 포맷:", self.video_format_combo)
+        format_form.addRow("기본 동영상 포맷:", self.video_format_combo)
 
         self.audio_format_combo = QComboBox()
         self.audio_format_combo.addItems(["mp3", "opus", "flac"])
-        media_form.addRow("기본 오디오 포맷:", self.audio_format_combo)
+        format_form.addRow("기본 오디오 포맷:", self.audio_format_combo)
 
         self.download_quality_combo = QComboBox()
         self.download_quality_combo.addItems(["best", "2160p", "1440p", "1080p", "720p", "480p", "360p"])
-        media_form.addRow("기본 다운로드 화질:", self.download_quality_combo)
+        format_form.addRow("기본 다운로드 화질:", self.download_quality_combo)
 
         self.image_format_combo = QComboBox()
         self.image_format_combo.addItems(["png", "jpg", "webp"])
-        media_form.addRow("기본 이미지 포맷:", self.image_format_combo)
+        format_form.addRow("기본 이미지 포맷:", self.image_format_combo)
 
-        # GIF Defaults
+        layout.addWidget(format_group)
+
+        gif_group = QGroupBox("GIF 기본값")
+        gif_form = QFormLayout(gif_group)
+        gif_form.setSpacing(12)
+
         self.gif_fps_spin = QSpinBox()
         self.gif_fps_spin.setRange(1, 60)
-        media_form.addRow("기본 GIF FPS:", self.gif_fps_spin)
+        self.gif_fps_spin.setSuffix(" FPS")
+        gif_form.addRow("기본 FPS:", self.gif_fps_spin)
 
+        size_row = QHBoxLayout()
+        size_row.setSpacing(8)
         self.gif_width_spin = QSpinBox()
         self.gif_width_spin.setRange(160, 3840)
         self.gif_width_spin.setSingleStep(10)
-        media_form.addRow("기본 GIF 너비(px):", self.gif_width_spin)
-
+        self.gif_width_spin.setSuffix(" px")
         self.gif_height_spin = QSpinBox()
         self.gif_height_spin.setRange(120, 2160)
         self.gif_height_spin.setSingleStep(10)
-        media_form.addRow("기본 GIF 높이(px):", self.gif_height_spin)
+        self.gif_height_spin.setSuffix(" px")
+        size_row.addWidget(self.gif_width_spin)
+        size_row.addWidget(QLabel("×"))
+        size_row.addWidget(self.gif_height_spin)
+        size_row.addStretch()
+        gif_form.addRow("기본 크기 (가로 × 세로):", size_row)
 
         self.gif_colors_combo = QComboBox()
         self.gif_colors_combo.addItems(["256", "128", "64", "32", "16"])
-        media_form.addRow("기본 GIF 색상 수:", self.gif_colors_combo)
+        gif_form.addRow("기본 색상 수:", self.gif_colors_combo)
 
-        scroll_layout.addWidget(media_group)
+        layout.addWidget(gif_group)
+        layout.addStretch()
+        return self._wrap_tab_scroll(tab)
 
-        # 3. 외부 도구 (FFmpeg & FFprobe)
-        ffmpeg_group = QGroupBox("외부 도구 (FFmpeg / FFprobe)")
-        ffmpeg_layout = QVBoxLayout(ffmpeg_group)
-        ffmpeg_layout.setSpacing(12)
+    def _build_chzzk_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(14)
 
-        ffmpeg_form = QFormLayout()
-        ffmpeg_form.setSpacing(10)
-
-        self.ffmpeg_path_edit = QLineEdit()
-        self.ffmpeg_browse_btn = QPushButton("찾아보기")
-        self.ffmpeg_browse_btn.clicked.connect(self._browse_ffmpeg)
-        ffmpeg_row = QHBoxLayout()
-        ffmpeg_row.addWidget(self.ffmpeg_path_edit)
-        ffmpeg_row.addWidget(self.ffmpeg_browse_btn)
-        ffmpeg_form.addRow("FFmpeg 실행 파일:", ffmpeg_row)
-
-        self.ffprobe_path_edit = QLineEdit()
-        self.ffprobe_browse_btn = QPushButton("찾아보기")
-        self.ffprobe_browse_btn.clicked.connect(self._browse_ffprobe)
-        ffprobe_row = QHBoxLayout()
-        ffprobe_row.addWidget(self.ffprobe_path_edit)
-        ffprobe_row.addWidget(self.ffprobe_browse_btn)
-        ffmpeg_form.addRow("FFprobe 실행 파일:", ffprobe_row)
-
-        ffmpeg_layout.addLayout(ffmpeg_form)
-
-        # FFmpeg 탐색 상태 카드
-        self.ffmpeg_status_label = QLabel()
-        self.ffmpeg_status_label.setWordWrap(True)
-        ffmpeg_layout.addWidget(self.ffmpeg_status_label)
-
-        btn_detect_layout = QHBoxLayout()
-        self.detect_btn = QPushButton("FFmpeg 자동 탐색 및 검사")
-        self.detect_btn.clicked.connect(self.detect_ffmpeg)
-        btn_detect_layout.addWidget(self.detect_btn)
-        btn_detect_layout.addStretch()
-        ffmpeg_layout.addLayout(btn_detect_layout)
-
-        scroll_layout.addWidget(ffmpeg_group)
-
-        # 4. 치지직 (CHZZK) 인증 쿠키
-        chzzk_group = QGroupBox("치지직 (CHZZK) 인증")
+        chzzk_group = QGroupBox("치지직 (CHZZK) 쿠키 인증")
         chzzk_layout = QVBoxLayout(chzzk_group)
-        chzzk_layout.setSpacing(10)
+        chzzk_layout.setSpacing(12)
 
         chzzk_desc = QLabel(
-            "연령 제한 또는 멤버십 전용 치지직 VOD를 받을 때만 입력하세요. "
+            "연령 제한 또는 멤버십 전용 치지직 다시보기(VOD)를 받을 때만 입력하세요. "
             "일반 다시보기와 클립은 쿠키 없이 다운로드할 수 있습니다."
         )
         chzzk_desc.setObjectName("sectionDescription")
@@ -196,14 +188,104 @@ class SettingsPage(QWidget):
         chzzk_form.addRow("NID_SES:", self.chzzk_nid_ses_edit)
 
         chzzk_layout.addLayout(chzzk_form)
-        scroll_layout.addWidget(chzzk_group)
 
-        scroll_layout.addStretch()
-        scroll_area.setWidget(scroll_widget)
-        main_layout.addWidget(scroll_area)
+        guide_label = QLabel(
+            "• 쿠키는 로컬 설정 파일(~/.cutloop/settings.json)에만 저장되며, "
+            "HTTPS 검증을 통과한 치지직 API 요청에만 전송됩니다.\n"
+            "• 브라우저 개발자 도구(F12) → Application → Cookies → chzzk.naver.com 에서 "
+            "NID_AUT / NID_SES 값을 확인할 수 있습니다."
+        )
+        guide_label.setObjectName("fieldHint")
+        guide_label.setWordWrap(True)
+        chzzk_layout.addWidget(guide_label)
 
-        # Actions Row
+        clear_row = QHBoxLayout()
+        clear_row.addStretch()
+        self.clear_chzzk_btn = QPushButton("쿠키 비우기")
+        self.clear_chzzk_btn.clicked.connect(self._clear_chzzk_cookies)
+        clear_row.addWidget(self.clear_chzzk_btn)
+        chzzk_layout.addLayout(clear_row)
+
+        layout.addWidget(chzzk_group)
+        layout.addStretch()
+        return self._wrap_tab_scroll(tab)
+
+    def _build_ffmpeg_tab(self) -> QWidget:
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        layout.setContentsMargins(16, 16, 16, 16)
+        layout.setSpacing(14)
+
+        ffmpeg_group = QGroupBox("FFmpeg / FFprobe 경로")
+        ffmpeg_layout = QVBoxLayout(ffmpeg_group)
+        ffmpeg_layout.setSpacing(12)
+
+        ffmpeg_form = QFormLayout()
+        ffmpeg_form.setSpacing(10)
+
+        self.ffmpeg_path_edit = QLineEdit()
+        self.ffmpeg_path_edit.setPlaceholderText("비워 두면 자동 탐색")
+        self.ffmpeg_browse_btn = QPushButton("찾아보기")
+        self.ffmpeg_browse_btn.clicked.connect(self._browse_ffmpeg)
+        ffmpeg_row = QHBoxLayout()
+        ffmpeg_row.addWidget(self.ffmpeg_path_edit, stretch=1)
+        ffmpeg_row.addWidget(self.ffmpeg_browse_btn)
+        ffmpeg_form.addRow("FFmpeg 실행 파일:", ffmpeg_row)
+
+        self.ffprobe_path_edit = QLineEdit()
+        self.ffprobe_path_edit.setPlaceholderText("비워 두면 자동 탐색")
+        self.ffprobe_browse_btn = QPushButton("찾아보기")
+        self.ffprobe_browse_btn.clicked.connect(self._browse_ffprobe)
+        ffprobe_row = QHBoxLayout()
+        ffprobe_row.addWidget(self.ffprobe_path_edit, stretch=1)
+        ffprobe_row.addWidget(self.ffprobe_browse_btn)
+        ffmpeg_form.addRow("FFprobe 실행 파일:", ffprobe_row)
+
+        ffmpeg_layout.addLayout(ffmpeg_form)
+
+        status_frame = QFrame()
+        status_frame.setObjectName("previewInfoFrame")
+        status_layout = QVBoxLayout(status_frame)
+        status_layout.setContentsMargins(12, 10, 12, 10)
+        self.ffmpeg_status_label = QLabel()
+        self.ffmpeg_status_label.setWordWrap(True)
+        status_layout.addWidget(self.ffmpeg_status_label)
+        ffmpeg_layout.addWidget(status_frame)
+
+        btn_detect_layout = QHBoxLayout()
+        self.detect_btn = QPushButton("자동 탐색 및 검사")
+        self.detect_btn.clicked.connect(self.detect_ffmpeg)
+        btn_detect_layout.addWidget(self.detect_btn)
+        btn_detect_layout.addStretch()
+        ffmpeg_layout.addLayout(btn_detect_layout)
+
+        layout.addWidget(ffmpeg_group)
+        layout.addStretch()
+        return self._wrap_tab_scroll(tab)
+
+    def _init_ui(self) -> None:
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(24, 24, 24, 20)
+        main_layout.setSpacing(14)
+
+        title_label = QLabel("프로그램 설정")
+        title_label.setObjectName("sectionTitle")
+        main_layout.addWidget(title_label)
+
+        desc_label = QLabel("테마, 저장 경로, 기본 포맷, 치지직 인증, FFmpeg 환경을 탭별로 설정합니다.")
+        desc_label.setObjectName("sectionDescription")
+        desc_label.setWordWrap(True)
+        main_layout.addWidget(desc_label)
+
+        self.tabs = QTabWidget()
+        self.tabs.addTab(self._build_general_tab(), "일반")
+        self.tabs.addTab(self._build_media_tab(), "미디어 기본값")
+        self.tabs.addTab(self._build_chzzk_tab(), "치지직 인증")
+        self.tabs.addTab(self._build_ffmpeg_tab(), "외부 도구")
+        main_layout.addWidget(self.tabs, stretch=1)
+
         actions_layout = QHBoxLayout()
+        actions_layout.setContentsMargins(0, 4, 0, 0)
         self.reset_btn = QPushButton("기본값으로 복원")
         self.reset_btn.clicked.connect(self._reset_defaults)
         actions_layout.addWidget(self.reset_btn)
@@ -212,13 +294,17 @@ class SettingsPage(QWidget):
 
         self.save_btn = QPushButton("설정 저장")
         self.save_btn.setProperty("primary", True)
+        self.save_btn.setMinimumWidth(120)
+        self.save_btn.setFixedHeight(36)
         self.save_btn.clicked.connect(self.save_settings)
         actions_layout.addWidget(self.save_btn)
 
         main_layout.addLayout(actions_layout)
-
-        # Initial detection info
         self.update_ffmpeg_status_ui()
+
+    def _clear_chzzk_cookies(self) -> None:
+        self.chzzk_nid_aut_edit.clear()
+        self.chzzk_nid_ses_edit.clear()
 
     def _browse_output_dir(self) -> None:
         dir_path = QFileDialog.getExistingDirectory(
@@ -336,7 +422,6 @@ class SettingsPage(QWidget):
         }
         self.settings_manager.update(updates)
 
-        # Update FFmpegManager paths
         self.ffmpeg_manager.detect(
             updates["ffmpeg_path"] or None,
             updates["ffprobe_path"] or None,
