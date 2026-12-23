@@ -42,6 +42,13 @@ def test_resolve_directory_and_unique_path(tmp_path):
     assert unique_path(source, source=source) == tmp_path / "clip_converted_1.mp3"
 
 
+def test_resolve_directory_falls_back_from_root_cwd(monkeypatch):
+    monkeypatch.setattr(Path, "cwd", staticmethod(lambda: Path("/")))
+    resolved = resolve_directory("Media Studio")
+    expected_base = Path.home() / "Downloads" if (Path.home() / "Downloads").exists() else Path.home()
+    assert resolved == expected_base / "Media Studio"
+
+
 def test_output_directory_uses_saved_setting(tmp_path):
     mgr = SettingsManager(data_dir=str(tmp_path / "settings"))
     assert mgr.get_output_directory() == Path.cwd() / "CutLoop"

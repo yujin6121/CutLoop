@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QSpinBox,
     QTabWidget,
     QVBoxLayout,
@@ -86,6 +87,7 @@ class SettingsPage(QWidget):
     def _field_with_hint(control: QWidget | QHBoxLayout, hint_text: str = "") -> tuple[QWidget, QLabel]:
         """입력 위젯 바로 아래에 설명 라벨을 붙여 겹침 없이 정돈한다."""
         box = QWidget()
+        box.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
         box_layout = QVBoxLayout(box)
         box_layout.setContentsMargins(0, 0, 0, 2)
         box_layout.setSpacing(6)
@@ -96,6 +98,8 @@ class SettingsPage(QWidget):
         hint = QLabel(hint_text)
         hint.setObjectName("fieldHint")
         hint.setWordWrap(True)
+        hint.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Minimum)
+        hint.setMinimumHeight(hint.fontMetrics().height() + 4)
         box_layout.addWidget(hint)
         return box, hint
 
