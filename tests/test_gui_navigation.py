@@ -21,10 +21,10 @@ def qapp():
 def test_main_window_pages_and_navigation(qapp):
     window = MainWindow()
     assert window.windowTitle() == "CutLoop"
-    assert window.stack.count() == 8
+    assert window.stack.count() == 9
 
     # Check page switching
-    page_keys = ["home", "video", "audio", "gif", "image", "queue", "history", "settings"]
+    page_keys = ["home", "download", "video", "audio", "gif", "image", "queue", "history", "settings"]
     for idx, key in enumerate(page_keys):
         window.navigate_to_page(key)
         assert window.stack.currentIndex() == idx
@@ -98,5 +98,5 @@ def test_main_window_load_local_media(qapp):
     test_video = Path("_test_video.mp4")
     if test_video.exists():
         window.load_local_media(str(test_video), target_page="video")
-        assert window.stack.currentIndex() == 1
+        assert window.stack.currentIndex() == 2
         assert window.video_page.file_path_edit.text() == str(test_video)

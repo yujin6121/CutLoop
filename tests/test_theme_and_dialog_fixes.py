@@ -208,7 +208,7 @@ def test_home_page_semantic_object_names(qapp):
         assert home.drop_zone.property("dragging") == "false"
         assert home.findChild(QWidget, "homeTitle") is not None
         cards = home.findChildren(QWidget, "quickNavCard")
-        assert len(cards) == 4
+        assert len(cards) == 8
         assert home.drop_zone.findChild(QWidget, "dropZoneIcon") is not None
         assert home.drop_zone.findChild(QWidget, "dropZoneTitle") is not None
         assert home.drop_zone.findChild(QWidget, "dropZoneSubtitle") is not None

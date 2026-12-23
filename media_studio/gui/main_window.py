@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 from media_studio.config.settings_manager import SettingsManager
 from media_studio.gui.audio_page import AudioPage
 from media_studio.gui.batch_convert_dialog import BatchConvertDialog
+from media_studio.gui.download_page import DownloadPage
 from media_studio.gui.gif_page import GifPage
 from media_studio.gui.history_page import HistoryPage
 from media_studio.gui.home_page import HomePage
@@ -128,6 +129,7 @@ class MainWindow(QMainWindow):
         self._nav_icon_names: dict[str, str] = {}
         nav_items = [
             ("home", "홈", "nav_home"),
+            ("download", "다운로드", "nav_download"),
             ("video", "동영상", "nav_video"),
             ("audio", "오디오", "nav_audio"),
             ("gif", "GIF", "nav_gif"),
@@ -160,6 +162,7 @@ class MainWindow(QMainWindow):
         # 2. 메인 스택 위젯
         self.stack = QStackedWidget()
         self.home_page = HomePage()
+        self.download_page = DownloadPage()
         self.video_page = VideoPage(
             settings_manager=self.settings_manager,
             ffmpeg_manager=self.ffmpeg_manager,
@@ -185,6 +188,7 @@ class MainWindow(QMainWindow):
 
         self.pages = [
             self.home_page,
+            self.download_page,
             self.video_page,
             self.audio_page,
             self.gif_page,
@@ -226,7 +230,8 @@ class MainWindow(QMainWindow):
 
     def _wire_signals(self) -> None:
         self.home_page.navigate_requested.connect(self.navigate_to_page)
-        self.home_page.platform_url_submitted.connect(self._handle_platform_url_submitted)
+        self.download_page.platform_url_submitted.connect(self._handle_platform_url_submitted)
+        self.download_page.settings_requested.connect(lambda: self.navigate_to_page("settings"))
         self.home_page.local_file_opened.connect(self.load_local_media)
         self.home_page.local_files_opened.connect(self.open_batch_convert_dialog)
         self.home_page.batch_requested.connect(self.open_batch_convert_dialog)
@@ -282,13 +287,14 @@ class MainWindow(QMainWindow):
     def navigate_to_page(self, page_id: str) -> None:
         page_map = {
             "home": 0,
-            "video": 1,
-            "audio": 2,
-            "gif": 3,
-            "image": 4,
-            "queue": 5,
-            "history": 6,
-            "settings": 7,
+            "download": 1,
+            "video": 2,
+            "audio": 3,
+            "gif": 4,
+            "image": 5,
+            "queue": 6,
+            "history": 7,
+            "settings": 8,
         }
         if page_id in page_map:
             idx = page_map[page_id]
@@ -462,16 +468,12 @@ class MainWindow(QMainWindow):
 
     def load_local_media(self, file_path: str, target_page: Optional[str] = None) -> None:
         if not target_page:
-            current_idx = self.stack.currentIndex()
-            if current_idx in [0, 5, 6, 7]:
-                target_page = "video"
-            elif current_idx == 1:
-                target_page = "video"
-            elif current_idx == 2:
+            current_widget = self.stack.currentWidget()
+            if current_widget is self.audio_page:
                 target_page = "audio"
-            elif current_idx == 3:
+            elif current_widget is self.gif_page:
                 target_page = "gif"
-            elif current_idx == 4:
+            elif current_widget is self.image_page:
                 target_page = "image"
             else:
                 target_page = "video"

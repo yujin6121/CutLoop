@@ -12,6 +12,7 @@ from media_studio.downloaders.chzzk_downloader import (
     parse_sea_streams,
     validate_hls_key_uris,
 )
+from media_studio.gui.download_page import DownloadPage
 from media_studio.gui.home_page import HomePage
 from media_studio.gui.main_window import MainWindow
 from media_studio.gui.url_download_dialog import UrlDownloadDialog
@@ -115,24 +116,27 @@ def test_chzzk_downloader_cookie_https_guard(tmp_path):
         dl._http_get("http://api.chzzk.naver.com/service/v2/videos/1")
 
 
-def test_home_and_pages_split_download_buttons(qapp):
-    home = HomePage()
-    assert hasattr(home, "youtube_fetch_btn")
-    assert hasattr(home, "chzzk_fetch_btn")
-    assert home.youtube_fetch_btn.text() == "YouTube 다운로드"
-    assert home.chzzk_fetch_btn.text() == "치지직 다운로드"
+def test_download_page_and_home_quick_nav(qapp):
+    download_page = DownloadPage()
+    assert hasattr(download_page, "youtube_fetch_btn")
+    assert hasattr(download_page, "chzzk_fetch_btn")
+    assert download_page.youtube_fetch_btn.text() == "YouTube 다운로드"
+    assert download_page.chzzk_fetch_btn.text() == "치지직 다운로드"
 
     emitted = []
-    home.platform_url_submitted.connect(lambda u, t, p: emitted.append((u, t, p)))
-    home.url_edit.setText("https://chzzk.naver.com/video/12345")
-    home.chzzk_fetch_btn.click()
+    download_page.platform_url_submitted.connect(lambda u, t, p: emitted.append((u, t, p)))
+    download_page.url_edit.setText("https://chzzk.naver.com/video/12345")
+    download_page.chzzk_fetch_btn.click()
     assert emitted == [("https://chzzk.naver.com/video/12345", "video", "chzzk")]
 
-    home.url_edit.setText("https://www.youtube.com/watch?v=abc")
-    home.youtube_fetch_btn.click()
+    download_page.url_edit.setText("https://www.youtube.com/watch?v=abc")
+    download_page.youtube_fetch_btn.click()
     assert emitted[-1] == ("https://www.youtube.com/watch?v=abc", "video", "youtube")
 
+    home = HomePage()
+    assert len(home._card_buttons) == 8
     window = MainWindow()
+    assert window.stack.widget(1) is window.download_page
     for page in (window.video_page, window.audio_page, window.gif_page, window.image_page):
         assert not hasattr(page, "url_btn")
         assert not hasattr(page, "chzzk_btn")
