@@ -17,11 +17,16 @@ fi
 FFMPEG_DIR="${FFMPEG_DIR:-build/ffmpeg}"
 if [ ! -x "$FFMPEG_DIR/ffmpeg" ] || [ ! -x "$FFMPEG_DIR/ffprobe" ]; then
   echo "[안내] 번들용 ffmpeg/ffprobe를 내려받습니다..."
+  case "$(uname -m)" in
+    arm64) FFMPEG_ARCH="arm64" ;;
+    x86_64) FFMPEG_ARCH="amd64" ;;
+    *) FFMPEG_ARCH="arm64" ;;
+  esac
   mkdir -p "$FFMPEG_DIR"
   TMP_DIR="$(mktemp -d)"
   trap 'rm -rf "$TMP_DIR"' EXIT
-  curl -fL "https://evermeet.cx/ffmpeg/getrelease/zip" -o "$TMP_DIR/ffmpeg.zip"
-  curl -fL "https://evermeet.cx/ffmpeg/getrelease/ffprobe/zip" -o "$TMP_DIR/ffprobe.zip"
+  curl -fL "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${FFMPEG_ARCH}/snapshot/ffmpeg.zip" -o "$TMP_DIR/ffmpeg.zip"
+  curl -fL "https://ffmpeg.martin-riedl.de/redirect/latest/macos/${FFMPEG_ARCH}/snapshot/ffprobe.zip" -o "$TMP_DIR/ffprobe.zip"
   unzip -qo "$TMP_DIR/ffmpeg.zip" -d "$FFMPEG_DIR"
   unzip -qo "$TMP_DIR/ffprobe.zip" -d "$FFMPEG_DIR"
   chmod +x "$FFMPEG_DIR/ffmpeg" "$FFMPEG_DIR/ffprobe"
