@@ -94,19 +94,15 @@ class VideoPage(QWidget):
         # Options Popup Dialog (출력 설정 + 저장 위치)
         self.options_dialog = QDialog(self)
         self.options_dialog.setWindowTitle("동영상 출력 옵션")
-        self.options_dialog.setMinimumWidth(420)
+        self.options_dialog.setMinimumWidth(460)
         options_dialog_layout = QVBoxLayout(self.options_dialog)
-        options_dialog_layout.setContentsMargins(16, 16, 16, 16)
-        options_dialog_layout.setSpacing(12)
-
-        options_scroll = QScrollArea()
-        options_scroll.setWidgetResizable(True)
-        options_scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        options_dialog_layout.setContentsMargins(20, 20, 20, 18)
+        options_dialog_layout.setSpacing(14)
 
         right_widget = QWidget()
         right_layout = QVBoxLayout(right_widget)
         right_layout.setContentsMargins(0, 0, 0, 0)
-        right_layout.setSpacing(12)
+        right_layout.setSpacing(14)
 
         # Settings Group
         settings_group = QGroupBox("동영상 출력 설정")
@@ -175,9 +171,7 @@ class VideoPage(QWidget):
         output_row.addWidget(self.save_as_btn)
         output_layout.addLayout(output_row)
         right_layout.addWidget(output_group)
-        right_layout.addStretch()
-        options_scroll.setWidget(right_widget)
-        options_dialog_layout.addWidget(options_scroll)
+        options_dialog_layout.addWidget(right_widget)
 
         close_row = QHBoxLayout()
         close_row.addStretch()
