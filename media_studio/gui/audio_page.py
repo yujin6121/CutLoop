@@ -84,6 +84,7 @@ class AudioPage(QWidget):
 
         self.timeline_panel = TimelinePanel()
         self.timeline_panel.preview_requested.connect(self._on_timeline_preview_requested)
+        self.timeline_panel.seek_requested.connect(self.preview_panel.seek_seconds)
         left_layout.addWidget(self.timeline_panel)
 
         # Options Popup Dialog (오디오 설정 + 저장 위치)
