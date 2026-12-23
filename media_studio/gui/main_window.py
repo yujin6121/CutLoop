@@ -245,6 +245,7 @@ class MainWindow(QMainWindow):
         self.image_page.capture_requested.connect(self._start_image_task)
 
         self.history_page.clear_all_requested.connect(self.history_manager.clear)
+        self.history_page.remove_entry_requested.connect(self.history_manager.remove)
 
         # Queue cancellation
         self.queue_page.cancel_task_requested.connect(self._cancel_task)
@@ -279,6 +280,8 @@ class MainWindow(QMainWindow):
                 task_type=item.task_type,
                 output_path=item.output_path,
                 size_str=size_mb,
+                entry_id=item.id,
+                prepend=False,
             )
 
     def _on_nav_button_clicked(self, index: int) -> None:
@@ -464,6 +467,7 @@ class MainWindow(QMainWindow):
             task_type=item.task_type,
             output_path=item.output_path,
             size_str=size_mb,
+            entry_id=item.id,
         )
 
     def load_local_media(self, file_path: str, target_page: Optional[str] = None) -> None:
@@ -654,6 +658,7 @@ class MainWindow(QMainWindow):
             task_type=item.task_type,
             output_path=item.output_path,
             size_str=size_mb,
+            entry_id=item.id,
         )
 
         if hasattr(page_widget, "progress_bar"):
