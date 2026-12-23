@@ -7,18 +7,20 @@ from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QComboBox,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
+    QPlainTextEdit,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
-from media_studio.utils.validators import is_chzzk_url
+from media_studio.utils.validators import is_chzzk_url, is_valid_url
 
 
 class DownloadPage(QWidget):
@@ -26,6 +28,7 @@ class DownloadPage(QWidget):
 
     platform_url_submitted = Signal(str, str, str)  # (url, target_tab, platform)
     url_submitted = Signal(str, str)  # (url, target_tab) — 기존 호환 (YouTube)
+    batch_urls_submitted = Signal(list)  # list[dict] (url, platform, mode, quality)
     settings_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
@@ -98,6 +101,69 @@ class DownloadPage(QWidget):
         url_layout.addLayout(platform_row)
         layout.addWidget(url_group)
 
+        # 여러 링크 일괄 다운로드 대기열 그룹
+        batch_group = QGroupBox("여러 링크 일괄 추가 (대기열)")
+        batch_layout = QVBoxLayout(batch_group)
+        batch_layout.setSpacing(10)
+
+        batch_desc = QLabel(
+            "YouTube 및 치지직 링크를 한 줄에 하나씩 붙여넣으면 플랫폼을 자동 판별해 대기열에 순서대로 추가합니다."
+        )
+        batch_desc.setObjectName("sectionDescription")
+        batch_desc.setWordWrap(True)
+        batch_layout.addWidget(batch_desc)
+
+        self.batch_urls_edit = QPlainTextEdit()
+        self.batch_urls_edit.setAccessibleName("일괄 다운로드 URL 목록")
+        self.batch_urls_edit.setPlaceholderText(
+            "https://www.youtube.com/watch?v=...\n"
+            "https://chzzk.naver.com/video/12345\n"
+            "https://chzzk.naver.com/clips/AbCdEf"
+        )
+        self.batch_urls_edit.setMinimumHeight(96)
+        self.batch_urls_edit.setMaximumHeight(160)
+        batch_layout.addWidget(self.batch_urls_edit)
+
+        batch_controls = QHBoxLayout()
+        batch_controls.setSpacing(10)
+
+        mode_label = QLabel("형식:")
+        batch_controls.addWidget(mode_label)
+
+        self.batch_mode_combo = QComboBox()
+        self.batch_mode_combo.addItem("영상 (MP4)", "video")
+        self.batch_mode_combo.addItem("오디오만 추출", "audio")
+        batch_controls.addWidget(self.batch_mode_combo)
+
+        quality_label = QLabel("화질:")
+        batch_controls.addWidget(quality_label)
+
+        self.batch_quality_combo = QComboBox()
+        self.batch_quality_combo.addItem("최고 화질", "best")
+        self.batch_quality_combo.addItem("1080p", "1080")
+        self.batch_quality_combo.addItem("720p", "720")
+        self.batch_quality_combo.addItem("480p", "480")
+        batch_controls.addWidget(self.batch_quality_combo)
+
+        batch_controls.addStretch()
+
+        self.batch_add_btn = QPushButton("대기열에 일괄 추가")
+        self.batch_add_btn.setProperty("primary", True)
+        self.batch_add_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.batch_add_btn.setMinimumWidth(160)
+        self.batch_add_btn.setFixedHeight(36)
+        self.batch_add_btn.clicked.connect(self._on_batch_add_clicked)
+        batch_controls.addWidget(self.batch_add_btn)
+
+        batch_layout.addLayout(batch_controls)
+
+        self.batch_status_label = QLabel("")
+        self.batch_status_label.setObjectName("sectionDescription")
+        self.batch_status_label.setWordWrap(True)
+        batch_layout.addWidget(self.batch_status_label)
+
+        layout.addWidget(batch_group)
+
         # 안내 카드
         guide_group = QGroupBox("지원 안내")
         guide_layout = QVBoxLayout(guide_group)
@@ -152,3 +218,45 @@ class DownloadPage(QWidget):
         url = self.url_edit.text().strip()
         platform = "chzzk" if is_chzzk_url(url) else "youtube"
         self._on_platform_fetch_clicked(platform)
+
+    def _on_batch_add_clicked(self) -> None:
+        raw = self.batch_urls_edit.toPlainText()
+        mode = str(self.batch_mode_combo.currentData() or "video")
+        quality = str(self.batch_quality_combo.currentData() or "best")
+
+        valid_items: list[dict[str, str]] = []
+        invalid_lines: list[str] = []
+        seen: set[str] = set()
+
+        for line in raw.splitlines():
+            url = line.strip()
+            if not url or url in seen:
+                continue
+            if not is_valid_url(url):
+                invalid_lines.append(url)
+                continue
+            seen.add(url)
+            platform = "chzzk" if is_chzzk_url(url) else "youtube"
+            valid_items.append(
+                {
+                    "url": url,
+                    "platform": platform,
+                    "mode": mode,
+                    "quality": quality,
+                }
+            )
+
+        if not valid_items:
+            self.batch_status_label.setText("추가할 수 있는 유효한 링크(http:// 또는 https://)가 없습니다.")
+            self.batch_urls_edit.setFocus()
+            return
+
+        if invalid_lines:
+            self.batch_status_label.setText(
+                f"{len(valid_items)}개 링크를 대기열에 추가했습니다. (잘못된 형식 {len(invalid_lines)}개 제외)"
+            )
+        else:
+            self.batch_status_label.setText(f"{len(valid_items)}개 링크를 대기열에 추가했습니다.")
+
+        self.batch_urls_edit.clear()
+        self.batch_urls_submitted.emit(valid_items)

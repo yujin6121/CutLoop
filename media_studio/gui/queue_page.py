@@ -24,6 +24,8 @@ class QueuePage(QWidget):
 
     cancel_task_requested = Signal(str)  # task_id
     cancel_all_requested = Signal()
+    retry_task_requested = Signal(str)  # task_id
+    retry_all_failed_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -73,6 +75,10 @@ class QueuePage(QWidget):
         self.clear_completed_btn = QPushButton("완료된 항목 정리")
         self.clear_completed_btn.clicked.connect(self.clear_completed)
         btn_bar.addWidget(self.clear_completed_btn)
+
+        self.retry_failed_btn = QPushButton("실패 항목 재시도")
+        self.retry_failed_btn.clicked.connect(self.retry_all_failed_requested.emit)
+        btn_bar.addWidget(self.retry_failed_btn)
 
         btn_bar.addStretch()
 
@@ -143,11 +149,25 @@ class QueuePage(QWidget):
             if isinstance(p_bar, QProgressBar):
                 p_bar.setValue(progress)
 
-            # If completed/failed/cancelled, disable cancel button
-            if status in ["COMPLETED", "FAILED", "CANCELLED", "완료", "실패", "취소됨"]:
+            # If completed/failed/cancelled, update action button
+            if status in ["COMPLETED", "완료"]:
                 btn = self.table.cellWidget(target_row, 5)
                 if isinstance(btn, QPushButton):
+                    btn.setText("완료")
                     btn.setEnabled(False)
+            elif status in ["FAILED", "CANCELLED", "실패", "취소됨"]:
+                retry_btn = QPushButton("재시도")
+                retry_btn.clicked.connect(
+                    lambda checked=False, tid=task_id: self.retry_task_requested.emit(tid)
+                )
+                self.table.setCellWidget(target_row, 5, retry_btn)
+            else:
+                cancel_btn = QPushButton("취소")
+                cancel_btn.setProperty("danger", True)
+                cancel_btn.clicked.connect(
+                    lambda checked=False, tid=task_id: self.cancel_task_requested.emit(tid)
+                )
+                self.table.setCellWidget(target_row, 5, cancel_btn)
         self._update_empty_state()
 
     def clear_completed(self) -> None:
@@ -168,4 +188,10 @@ class QueuePage(QWidget):
             and self.table.item(row, 3).text() not in ["COMPLETED", "FAILED", "CANCELLED", "완료", "실패", "취소됨"]
             for row in range(self.table.rowCount())
         )
+        has_failed = any(
+            self.table.item(row, 3)
+            and self.table.item(row, 3).text() in ["FAILED", "CANCELLED", "실패", "취소됨"]
+            for row in range(self.table.rowCount())
+        )
         self.cancel_all_btn.setEnabled(has_active)
+        self.retry_failed_btn.setEnabled(has_failed)

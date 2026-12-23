@@ -369,6 +369,7 @@ class MainWindow(QMainWindow):
     def _wire_signals(self) -> None:
         self.home_page.navigate_requested.connect(self.navigate_to_page)
         self.download_page.platform_url_submitted.connect(self._handle_platform_url_submitted)
+        self.download_page.batch_urls_submitted.connect(self._enqueue_batch_downloads)
         self.download_page.settings_requested.connect(lambda: self.navigate_to_page("settings"))
         self.home_page.local_file_opened.connect(self.load_local_media)
         self.home_page.local_files_opened.connect(self.open_batch_convert_dialog)
@@ -385,9 +386,11 @@ class MainWindow(QMainWindow):
         self.history_page.clear_all_requested.connect(self.history_manager.clear)
         self.history_page.remove_entry_requested.connect(self.history_manager.remove)
 
-        # Queue cancellation
+        # Queue cancellation & retry
         self.queue_page.cancel_task_requested.connect(self._cancel_task)
         self.queue_page.cancel_all_requested.connect(self._cancel_all_tasks)
+        self.queue_page.retry_task_requested.connect(self._retry_task)
+        self.queue_page.retry_all_failed_requested.connect(self._retry_all_failed_tasks)
 
     def _apply_initial_theme(self) -> None:
         theme = self.settings_manager.get("theme", "dark")
@@ -532,20 +535,98 @@ class MainWindow(QMainWindow):
         task = DownloadTask(download_settings, ffmpeg_manager=self.ffmpeg_manager)
         name = download_settings.get("title") or download_settings.get("url")
         task_id = self._execute_task(task, str(name), "download", download_settings["url"], self.queue_page)
+        if not hasattr(self, "_retryable_downloads"):
+            self._retryable_downloads = {}
+        self._retryable_downloads[task_id] = dict(download_settings)
         self.navigate_to_page("queue")
         return task_id
 
     def _enqueue_playlist_downloads(self, payloads: list[dict]) -> list[str]:
         task_ids: list[str] = []
+        if not hasattr(self, "_retryable_downloads"):
+            self._retryable_downloads = {}
         for payload in payloads:
             task = DownloadTask(payload, ffmpeg_manager=self.ffmpeg_manager)
             name = payload.get("title") or payload.get("url")
-            task_ids.append(
-                self._execute_task(task, str(name), "download", payload["url"], self.queue_page)
-            )
+            task_id = self._execute_task(task, str(name), "download", payload["url"], self.queue_page)
+            self._retryable_downloads[task_id] = dict(payload)
+            task_ids.append(task_id)
         if task_ids:
             self.navigate_to_page("queue")
         return task_ids
+
+    def _enqueue_batch_downloads(self, items: list[dict]) -> list[str]:
+        """여러 YouTube/치지직 URL을 대기열에 일괄 추가한다."""
+        if not items:
+            return []
+        if not hasattr(self, "_retryable_downloads"):
+            self._retryable_downloads = {}
+
+        out_dir = str(ensure_dir(self.settings_manager.get_output_directory()))
+        audio_format = str(self.settings_manager.get("default_audio_format", "mp3"))
+        chzzk_cookies = self._get_chzzk_cookies()
+
+        task_ids: list[str] = []
+        for item in items:
+            url = str(item.get("url", "")).strip()
+            if not url:
+                continue
+            platform = str(item.get("platform") or ("chzzk" if is_chzzk_url(url) else "youtube")).lower()
+            mode = str(item.get("mode", "video"))
+            quality = str(item.get("quality", "best"))
+            payload = {
+                "url": url,
+                "output_dir": out_dir,
+                "platform": platform,
+                "quality": quality,
+                "mode": mode,
+                "audio_only": mode == "audio",
+                "audio_format": audio_format,
+                "title": url,
+            }
+            if platform == "chzzk" and chzzk_cookies:
+                payload["chzzk_cookies"] = chzzk_cookies
+            task = DownloadTask(payload, ffmpeg_manager=self.ffmpeg_manager)
+            task_id = self._execute_task(task, url, "download", url, self.queue_page)
+            self._retryable_downloads[task_id] = dict(payload)
+            task_ids.append(task_id)
+
+        if task_ids:
+            self.navigate_to_page("queue")
+        return task_ids
+
+    def _retry_task(self, task_id: str) -> Optional[str]:
+        """실패하거나 취소된 다운로드 작업을 다시 대기열에 추가한다."""
+        retry_map = getattr(self, "_retryable_downloads", {})
+        payload = retry_map.get(task_id)
+        if not payload:
+            QMessageBox.information(self, "재시도 불가", "이 작업은 재시도 정보가 저장되어 있지 않습니다.")
+            return None
+        task = DownloadTask(dict(payload), ffmpeg_manager=self.ffmpeg_manager)
+        name = payload.get("title") or payload.get("url")
+        new_id = self._execute_task(task, str(name), "download", payload["url"], self.queue_page)
+        retry_map[new_id] = dict(payload)
+        return new_id
+
+    def _retry_all_failed_tasks(self) -> list[str]:
+        """대기열에서 실패/취소된 재시도 가능 다운로드 작업을 모두 다시 실행한다."""
+        table = self.queue_page.table
+        retry_ids: list[str] = []
+        for row in range(table.rowCount()):
+            status_item = table.item(row, 3)
+            name_item = table.item(row, 0)
+            if not status_item or not name_item:
+                continue
+            if status_item.text() in ["FAILED", "CANCELLED", "실패", "취소됨"]:
+                tid = name_item.data(Qt.ItemDataRole.UserRole)
+                if tid and tid in getattr(self, "_retryable_downloads", {}):
+                    retry_ids.append(tid)
+        new_ids: list[str] = []
+        for tid in retry_ids:
+            new_id = self._retry_task(tid)
+            if new_id:
+                new_ids.append(new_id)
+        return new_ids
 
     def open_batch_convert_dialog(self, files: Optional[list[str]] = None) -> None:
         out_dir = ensure_dir(self.settings_manager.get_output_directory())
@@ -831,6 +912,8 @@ class MainWindow(QMainWindow):
         if worker is not None:
             worker.deleteLater()
         self._task_meta.pop(task_id, None)
+        if hasattr(self, "_retryable_downloads"):
+            self._retryable_downloads.pop(task_id, None)
         self._notify_desktop("CutLoop 작업 완료", f"{p.name if p else name} 저장이 완료되었습니다.")
         self._dispatch_pending_tasks()
 
