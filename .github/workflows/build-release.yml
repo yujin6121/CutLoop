@@ -86,5 +86,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "${{ inputs.version }}" release-files/* \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
             --title "CutLoop ${{ inputs.version }}" \
             --notes "Manual build release for macOS (.dmg) and Windows (.exe)."
