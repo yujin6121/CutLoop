@@ -307,6 +307,7 @@ QComboBox {
     border-radius: 8px;
     padding: 6px 28px 6px 10px;
     min-height: 20px;
+    combobox-popup: 0;
 }
 
 QComboBox:hover {
@@ -338,6 +339,11 @@ QComboBox::down-arrow {
     height: 12px;
 }
 
+QComboBoxPrivateContainer {
+    background-color: transparent;
+    border: none;
+}
+
 QComboBox QAbstractItemView {
     background-color: #242426;
     color: #f5f5f7;
@@ -347,6 +353,12 @@ QComboBox QAbstractItemView {
     selection-color: #ffffff;
     outline: none;
     padding: 4px;
+}
+
+QComboBox QAbstractItemView::item {
+    padding: 6px 10px;
+    border-radius: 5px;
+    min-height: 22px;
 }
 
 /* SpinBox */
