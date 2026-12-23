@@ -41,6 +41,7 @@ class QueuePage(QWidget):
 
         desc_label = QLabel("실행 중이거나 대기 중인 미디어 다운로드 및 변환 작업을 관리합니다.")
         desc_label.setObjectName("sectionDescription")
+        desc_label.setWordWrap(True)
         layout.addWidget(desc_label)
 
         # Table

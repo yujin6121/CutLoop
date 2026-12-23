@@ -5,7 +5,7 @@
 
 from typing import Optional
 
-from PySide6.QtCore import QSize, Qt, Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from media_studio.gui.styles import load_svg_icon, load_svg_pixmap
+from media_studio.gui.styles import load_svg_pixmap
 
 
 class DropZoneWidget(QFrame):
@@ -139,7 +139,7 @@ class HomePage(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self._card_buttons: list[tuple[QPushButton, str]] = []
+        self._card_buttons: list[tuple[QPushButton, QLabel, str]] = []
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -212,15 +212,43 @@ class HomePage(QWidget):
         ]
 
         for i, (title, desc, target, icon_name) in enumerate(cards):
-            card = QPushButton(f"  {title}\n  {desc}")
+            card = QPushButton()
             card.setObjectName("quickNavCard")
+            card.setAccessibleName(f"{title}: {desc}")
             card.setMinimumHeight(70)
-            card.setIconSize(QSize(20, 20))
             card.setCursor(Qt.CursorShape.PointingHandCursor)
             card.setToolTip(f"{title} 화면으로 이동")
             card.clicked.connect(lambda checked=False, t=target: self.navigate_requested.emit(t))
+
+            card_layout = QHBoxLayout(card)
+            card_layout.setContentsMargins(14, 10, 14, 10)
+            card_layout.setSpacing(12)
+
+            icon_label = QLabel()
+            icon_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            icon_label.setFixedSize(22, 22)
+            icon_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            card_layout.addWidget(icon_label)
+
+            text_col = QVBoxLayout()
+            text_col.setContentsMargins(0, 0, 0, 0)
+            text_col.setSpacing(2)
+
+            title_lbl = QLabel(title)
+            title_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            title_lbl.setStyleSheet("font-weight: 600; background: transparent;")
+            title_lbl.setWordWrap(True)
+            desc_lbl = QLabel(desc)
+            desc_lbl.setObjectName("sectionDescription")
+            desc_lbl.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+            desc_lbl.setStyleSheet("background: transparent;")
+            desc_lbl.setWordWrap(True)
+            text_col.addWidget(title_lbl)
+            text_col.addWidget(desc_lbl)
+            card_layout.addLayout(text_col, stretch=1)
+
             nav_layout.addWidget(card, i // 2, i % 2)
-            self._card_buttons.append((card, icon_name))
+            self._card_buttons.append((card, icon_label, icon_name))
 
         layout.addWidget(nav_group)
         layout.addStretch()
@@ -233,8 +261,8 @@ class HomePage(QWidget):
         is_light = str(theme).lower() == "light"
         muted = "#6e6e73" if is_light else "#98989d"
         self.drop_zone.icon_label.setPixmap(load_svg_pixmap("upload", color=muted, size=34))
-        for card, icon_name in self._card_buttons:
-            card.setIcon(load_svg_icon(icon_name, color=muted, size=20))
+        for _card, icon_label, icon_name in self._card_buttons:
+            icon_label.setPixmap(load_svg_pixmap(icon_name, color=muted, size=20))
 
     def _on_fetch_clicked(self) -> None:
         url = self.url_edit.text().strip()

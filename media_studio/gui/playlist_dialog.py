@@ -205,6 +205,7 @@ class PlaylistDownloadDialog(QDialog):
 
         self.status_label = QLabel("유튜브 서버에서 재생목록을 불러오는 중...")
         self.status_label.setObjectName("urlDialogStatus")
+        self.status_label.setWordWrap(True)
         self._set_status_state("loading")
         layout.addWidget(self.status_label)
 

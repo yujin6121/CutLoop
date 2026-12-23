@@ -43,6 +43,7 @@ class HistoryPage(QWidget):
 
         desc_label = QLabel("완료된 미디어 처리 결과물을 확인하고 재생하거나 저장 위치를 엽니다.")
         desc_label.setObjectName("sectionDescription")
+        desc_label.setWordWrap(True)
         layout.addWidget(desc_label)
 
         self.table = QTableWidget()

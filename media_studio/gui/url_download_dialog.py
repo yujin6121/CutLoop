@@ -334,6 +334,7 @@ class UrlDownloadDialog(QDialog):
         # Status & Progress Section
         self.status_label = QLabel("유튜브 서버에서 영상 정보를 가져오는 중...")
         self.status_label.setObjectName("urlDialogStatus")
+        self.status_label.setWordWrap(True)
         self._set_status_state("loading")
         layout.addWidget(self.status_label)
 

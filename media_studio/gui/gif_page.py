@@ -243,6 +243,7 @@ class GifPage(QWidget):
 
         self.status_label = QLabel("대기 중")
         self.status_label.setObjectName("pageStatusLabel")
+        self.status_label.setWordWrap(True)
         right_layout.addWidget(self.status_label)
 
         # 결과 빠른 열기 버튼: 변환 완료 후 활성화된다

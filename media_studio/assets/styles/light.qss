@@ -43,7 +43,7 @@ QSplitter::handle:hover {
 #sidebarWidget {
     background-color: #ffffff;
     border-right: 1px solid #e5e5ea;
-    min-width: 184px;
+    min-width: 148px;
     max-width: 184px;
 }
 

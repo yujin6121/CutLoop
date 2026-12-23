@@ -165,18 +165,18 @@ class PreviewPanel(QWidget):
         # 3. 컨트롤 버튼 (재생/일시정지, 정지, 볼륨, 음소거)
         ctrl_layout = QHBoxLayout()
         ctrl_layout.setContentsMargins(4, 0, 4, 0)
-        ctrl_layout.setSpacing(10)
+        ctrl_layout.setSpacing(6)
 
         self.play_btn = QPushButton("재생")
         self.play_btn.setAccessibleName("미디어 재생 또는 일시정지")
         self.play_btn.setToolTip("재생/일시정지 (Space)")
-        self.play_btn.setMinimumWidth(70)
+        self.play_btn.setMinimumWidth(56)
         self.play_btn.clicked.connect(self.toggle_play)
         ctrl_layout.addWidget(self.play_btn)
 
         self.stop_btn = QPushButton("정지")
         self.stop_btn.setToolTip("재생을 멈추고 처음으로 이동")
-        self.stop_btn.setMinimumWidth(70)
+        self.stop_btn.setMinimumWidth(56)
         self.stop_btn.clicked.connect(self.stop)
         ctrl_layout.addWidget(self.stop_btn)
 
@@ -191,7 +191,7 @@ class PreviewPanel(QWidget):
         self.volume_slider.setAccessibleName("볼륨")
         self.volume_slider.setRange(0, 100)
         self.volume_slider.setValue(80)
-        self.volume_slider.setMinimumWidth(70)
+        self.volume_slider.setMinimumWidth(56)
         self.volume_slider.setMaximumWidth(120)
         self.volume_slider.valueChanged.connect(self._on_volume_changed)
         ctrl_layout.addWidget(self.volume_slider)
@@ -212,12 +212,14 @@ class PreviewPanel(QWidget):
 
         self.info_title_label = QLabel("미디어: 선택된 파일 없음")
         self.info_title_label.setObjectName("previewInfoTitle")
-        info_layout.addWidget(self.info_title_label)
-
-        info_layout.addStretch()
+        self.info_title_label.setWordWrap(True)
+        self.info_title_label.setMinimumWidth(0)
+        info_layout.addWidget(self.info_title_label, stretch=1)
 
         self.info_meta_label = QLabel("")
         self.info_meta_label.setObjectName("previewInfoMeta")
+        self.info_meta_label.setWordWrap(True)
+        self.info_meta_label.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         info_layout.addWidget(self.info_meta_label)
 
         layout.addWidget(self.info_frame)

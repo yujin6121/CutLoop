@@ -190,6 +190,7 @@ class VideoPage(QWidget):
 
         self.status_label = QLabel("대기 중")
         self.status_label.setObjectName("pageStatusLabel")
+        self.status_label.setWordWrap(True)
         right_layout.addWidget(self.status_label)
         output_buttons = QHBoxLayout()
         self.open_file_btn = QPushButton("파일 열기")
