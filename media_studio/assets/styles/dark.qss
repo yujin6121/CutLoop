@@ -631,6 +631,93 @@ QLabel {
     background-color: transparent;
 }
 
+/* ===== History Cards ===== */
+
+#historyCard {
+    background-color: #1c1c1e;
+    border: 1px solid #2c2c2e;
+    border-radius: 10px;
+}
+
+#historyCard:hover {
+    background-color: #242428;
+    border-color: #3a3a3c;
+}
+
+#historyCardTitle {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f5f5f7;
+    background-color: transparent;
+}
+
+#historyCardMeta {
+    font-size: 12px;
+    color: #8e8e93;
+    background-color: transparent;
+}
+
+#historyTypeBadge {
+    font-size: 11px;
+    font-weight: 600;
+    border-radius: 13px;
+    background-color: #2c2c2e;
+    color: #d1d1d6;
+}
+
+#historyTypeBadge[taskType="download"] {
+    background-color: rgba(10, 132, 255, 0.22);
+    color: #64b5ff;
+}
+
+#historyTypeBadge[taskType="video"] {
+    background-color: rgba(94, 92, 230, 0.24);
+    color: #a5a4ff;
+}
+
+#historyTypeBadge[taskType="audio"] {
+    background-color: rgba(48, 209, 88, 0.20);
+    color: #6ee79a;
+}
+
+#historyTypeBadge[taskType="gif"] {
+    background-color: rgba(255, 159, 10, 0.22);
+    color: #ffc266;
+}
+
+#historyTypeBadge[taskType="image"] {
+    background-color: rgba(255, 55, 95, 0.20);
+    color: #ff85a1;
+}
+
+#historyFilterPill {
+    background-color: #1c1c1e;
+    color: #98989d;
+    border: 1px solid #2c2c2e;
+    border-radius: 15px;
+    padding: 5px 14px;
+    font-size: 12px;
+    font-weight: 500;
+}
+
+#historyFilterPill:hover {
+    color: #f5f5f7;
+    border-color: #48484a;
+}
+
+#historyFilterPill:checked {
+    background-color: #0a84ff;
+    color: #ffffff;
+    border-color: #0a84ff;
+    font-weight: 600;
+}
+
+#historyEmptyFrame {
+    background-color: #1c1c1e;
+    border: 1px dashed #2c2c2e;
+    border-radius: 12px;
+}
+
 /* ===== Timeline Panel ===== */
 
 #timelinePanel {
