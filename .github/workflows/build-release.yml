@@ -43,7 +43,7 @@ jobs:
           bash scripts/build_macos.sh
 
       - name: Upload macOS DMG artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: CutLoop-macOS
           path: dist/CutLoop-macOS.dmg
@@ -67,7 +67,11 @@ jobs:
         shell: pwsh
         run: |
           $ver = "${{ inputs.version }}".TrimStart('v', 'V')
-          python -c "from pathlib import Path; p = Path('media_studio/__init__.py'); p.write_text('\"\"\"CutLoop package.\"\"\"\n\n__version__ = \"$ver\"\n', encoding='utf-8')"
+          @'
+          """CutLoop package."""
+
+          __version__ = "__VER__"
+          '@ -replace '__VER__', $ver | Set-Content -Path 'media_studio/__init__.py' -Encoding UTF8
 
       - name: Build Windows EXE
         shell: cmd
@@ -78,7 +82,7 @@ jobs:
         run: Move-Item dist\CutLoop.exe dist\CutLoop-Windows.exe
 
       - name: Upload Windows EXE artifact
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@v6
         with:
           name: CutLoop-Windows
           path: dist/CutLoop-Windows.exe
@@ -91,7 +95,7 @@ jobs:
       contents: write
     steps:
       - name: Download all artifacts
-        uses: actions/download-artifact@v5
+        uses: actions/download-artifact@v6
         with:
           path: release-files
           merge-multiple: true
