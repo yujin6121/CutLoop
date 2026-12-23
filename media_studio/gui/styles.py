@@ -1,12 +1,25 @@
 """UI 테마, 스타일시트 및 SVG 아이콘 로더."""
 
 from pathlib import Path
+import sys
 
 from PySide6.QtCore import QByteArray, QRectF, Qt
 from PySide6.QtGui import QIcon, QPainter, QPixmap
 
-_STYLES_DIR = Path(__file__).resolve().parent.parent / "assets" / "styles"
-_ICONS_DIR = Path(__file__).resolve().parent.parent / "assets" / "icons"
+
+def _resolve_assets_dir() -> Path:
+    """소스 실행 및 PyInstaller 번들(sys._MEIPASS) 양쪽에서 assets 경로를 찾는다."""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        bundled = Path(meipass) / "media_studio" / "assets"
+        if bundled.exists():
+            return bundled
+    return Path(__file__).resolve().parent.parent / "assets"
+
+
+_ASSETS_DIR = _resolve_assets_dir()
+_STYLES_DIR = _ASSETS_DIR / "styles"
+_ICONS_DIR = _ASSETS_DIR / "icons"
 
 
 def _load_stylesheet(filename: str) -> str:

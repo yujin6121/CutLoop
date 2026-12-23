@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+PYTHON_BIN=".venv/bin/python"
+if [ ! -x "$PYTHON_BIN" ]; then
+  echo "[안내] .venv가 없어 기본 python3을 사용합니다."
+  PYTHON_BIN="$(command -v python3)"
+fi
+
+if ! "$PYTHON_BIN" -c "import PyInstaller" >/dev/null 2>&1; then
+  echo "[안내] PyInstaller를 설치합니다..."
+  "$PYTHON_BIN" -m pip install --upgrade pyinstaller
+fi
+
+echo "[1/2] CutLoop.app 빌드 중..."
+"$PYTHON_BIN" -m PyInstaller \
+  --noconfirm \
+  --clean \
+  --windowed \
+  --name "CutLoop" \
+  --add-data "media_studio/assets:media_studio/assets" \
+  run.py
+
+echo "[2/2] CutLoop-macOS.dmg 생성 중..."
+DMG_STAGING="build/dmg_staging"
+rm -rf "$DMG_STAGING" "dist/CutLoop-macOS.dmg"
+mkdir -p "$DMG_STAGING"
+cp -R "dist/CutLoop.app" "$DMG_STAGING/"
+ln -s /Applications "$DMG_STAGING/Applications"
+
+hdiutil create \
+  -volname "CutLoop" \
+  -srcfolder "$DMG_STAGING" \
+  -ov \
+  -format UDZO \
+  "dist/CutLoop-macOS.dmg"
+
+rm -rf "$DMG_STAGING"
+echo ""
+echo "✔ 빌드 완료: dist/CutLoop-macOS.dmg"

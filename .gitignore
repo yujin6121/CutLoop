@@ -5,6 +5,7 @@ __pycache__/
 *.egg-info/
 dist/
 build/
+*.spec
 *.egg
 
 # 가상환경 및 데이터
