@@ -6,7 +6,8 @@
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -26,8 +27,24 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from media_studio import __version__
 from media_studio.config.settings_manager import SettingsManager
 from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.utils.updater import (
+    RELEASES_PAGE_URL,
+    UpdateCheckResult,
+    check_for_updates,
+)
+
+
+class _UpdateCheckThread(QThread):
+    """백그라운드에서 GitHub Releases 최신 버전을 확인하는 스레드."""
+
+    result_ready = Signal(object)
+
+    def run(self) -> None:
+        result = check_for_updates(__version__)
+        self.result_ready.emit(result)
 
 
 class SettingsPage(QWidget):
@@ -44,6 +61,8 @@ class SettingsPage(QWidget):
         super().__init__(parent)
         self.settings_manager = settings_manager or SettingsManager()
         self.ffmpeg_manager = ffmpeg_manager or FFmpegManager()
+        self._update_thread: Optional[_UpdateCheckThread] = None
+        self._latest_release_url: str = RELEASES_PAGE_URL
         self._init_ui()
         self.load_settings_to_ui()
 
@@ -140,6 +159,32 @@ class SettingsPage(QWidget):
         storage_form.addRow("기본 저장 폴더", storage_box)
 
         layout.addWidget(storage_group)
+
+        update_group = QGroupBox("앱 정보 및 업데이트")
+        update_form = QFormLayout(update_group)
+        self._configure_form(update_form)
+
+        self.app_version_label = QLabel(f"CutLoop v{__version__}")
+        update_form.addRow("현재 버전", self.app_version_label)
+
+        update_btn_row = QHBoxLayout()
+        update_btn_row.setSpacing(8)
+        self.check_update_btn = QPushButton("업데이트 확인")
+        self.check_update_btn.clicked.connect(self.check_for_app_updates)
+        self.open_release_btn = QPushButton("릴리스 페이지 열기")
+        self.open_release_btn.clicked.connect(self._open_release_page)
+        self.open_release_btn.setVisible(False)
+        update_btn_row.addWidget(self.check_update_btn)
+        update_btn_row.addWidget(self.open_release_btn)
+        update_btn_row.addStretch()
+
+        update_box, self.update_status_label = self._field_with_hint(
+            update_btn_row,
+            "GitHub Releases에서 새 버전이 있는지 확인합니다.",
+        )
+        update_form.addRow("업데이트", update_box)
+
+        layout.addWidget(update_group)
         layout.addStretch()
         return self._wrap_tab_scroll(tab)
 
@@ -463,6 +508,29 @@ class SettingsPage(QWidget):
     def _clear_chzzk_cookies(self) -> None:
         self.chzzk_nid_aut_edit.clear()
         self.chzzk_nid_ses_edit.clear()
+
+    def check_for_app_updates(self) -> None:
+        """GitHub Releases에서 최신 버전을 비동기로 확인한다."""
+        if self._update_thread is not None and self._update_thread.isRunning():
+            return
+        self.check_update_btn.setEnabled(False)
+        self.check_update_btn.setText("확인 중...")
+        self.open_release_btn.setVisible(False)
+        self.update_status_label.setText("최신 버전을 확인하고 있습니다...")
+
+        self._update_thread = _UpdateCheckThread(self)
+        self._update_thread.result_ready.connect(self._on_update_check_finished)
+        self._update_thread.start()
+
+    def _on_update_check_finished(self, result: UpdateCheckResult) -> None:
+        self.check_update_btn.setEnabled(True)
+        self.check_update_btn.setText("업데이트 확인")
+        self._latest_release_url = result.release_url or RELEASES_PAGE_URL
+        self.update_status_label.setText(result.message)
+        self.open_release_btn.setVisible(result.status == "update_available")
+
+    def _open_release_page(self) -> None:
+        QDesktopServices.openUrl(QUrl(self._latest_release_url))
 
     def _browse_output_dir(self) -> None:
         dir_path = QFileDialog.getExistingDirectory(
