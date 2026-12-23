@@ -64,11 +64,11 @@ class SettingsPage(QWidget):
 
     @staticmethod
     def _field_with_hint(control: QWidget | QHBoxLayout, hint_text: str = "") -> tuple[QWidget, QLabel]:
-        """입력 위젯 바로 아래에 간격 3px로 설명 라벨을 붙여 공간 낭비를 줄인다."""
+        """입력 위젯 바로 아래에 설명 라벨을 붙여 겹침 없이 정돈한다."""
         box = QWidget()
         box_layout = QVBoxLayout(box)
-        box_layout.setContentsMargins(0, 0, 0, 0)
-        box_layout.setSpacing(3)
+        box_layout.setContentsMargins(0, 0, 0, 2)
+        box_layout.setSpacing(6)
         if isinstance(control, QHBoxLayout):
             box_layout.addLayout(control)
         else:
@@ -98,9 +98,15 @@ class SettingsPage(QWidget):
 
         self.max_tasks_spin = QSpinBox()
         self.max_tasks_spin.setRange(1, 4)
-        self.max_tasks_spin.setMaximumWidth(120)
+        self.max_tasks_spin.setMinimumHeight(34)
+        self.max_tasks_spin.setFixedWidth(100)
+        self.max_tasks_spin.setSuffix(" 개")
+        tasks_row = QHBoxLayout()
+        tasks_row.setContentsMargins(0, 0, 0, 0)
+        tasks_row.addWidget(self.max_tasks_spin)
+        tasks_row.addStretch()
         tasks_box, _ = self._field_with_hint(
-            self.max_tasks_spin, "한 번에 동시에 변환·다운로드할 개수입니다. 보통 1~2개가 안정적입니다."
+            tasks_row, "한 번에 동시에 변환·다운로드할 개수입니다. 보통 1~2개가 안정적입니다."
         )
         appearance_form.addRow("최대 동시 작업", tasks_box)
 
@@ -168,28 +174,54 @@ class SettingsPage(QWidget):
         gif_form = QFormLayout(gif_group)
         self._configure_form(gif_form)
 
+        preset_row = QHBoxLayout()
+        preset_row.setSpacing(6)
+        gif_presets = [
+            ("고화질", 15, 1280, 720, "256"),
+            ("표준 (권장)", 15, 640, 360, "256"),
+            ("저용량 공유", 10, 480, 270, "128"),
+            ("최소 용량", 8, 320, 180, "64"),
+        ]
+        for label, fps, w, h, colors in gif_presets:
+            btn = QPushButton(label)
+            btn.setToolTip(f"{w}×{h}, {fps} FPS, {colors}색으로 자동 설정")
+            btn.clicked.connect(
+                lambda checked=False, f=fps, width=w, height=h, c=colors: self._apply_gif_preset(
+                    f, width, height, c
+                )
+            )
+            preset_row.addWidget(btn)
+        preset_row.addStretch()
+        preset_box, _ = self._field_with_hint(
+            preset_row, "버튼을 누르면 아래 GIF 수치가 한 번에 채워집니다. 직접 미세 조정도 가능합니다."
+        )
+        gif_form.addRow("간편 프리셋", preset_box)
+
         gif_top_row = QHBoxLayout()
         gif_top_row.setSpacing(8)
         self.gif_fps_spin = QSpinBox()
         self.gif_fps_spin.setRange(1, 60)
+        self.gif_fps_spin.setMinimumHeight(34)
         self.gif_fps_spin.setSuffix(" FPS")
         self.gif_width_spin = QSpinBox()
         self.gif_width_spin.setRange(160, 3840)
         self.gif_width_spin.setSingleStep(10)
+        self.gif_width_spin.setMinimumHeight(34)
         self.gif_width_spin.setSuffix(" px")
         self.gif_height_spin = QSpinBox()
         self.gif_height_spin.setRange(120, 2160)
         self.gif_height_spin.setSingleStep(10)
+        self.gif_height_spin.setMinimumHeight(34)
         self.gif_height_spin.setSuffix(" px")
         gif_top_row.addWidget(self.gif_fps_spin)
-        gif_top_row.addSpacing(8)
+        gif_top_row.addSpacing(6)
         gif_top_row.addWidget(self.gif_width_spin)
         gif_top_row.addWidget(QLabel("×"))
         gif_top_row.addWidget(self.gif_height_spin)
         gif_top_row.addStretch()
 
         gif_size_box, _ = self._field_with_hint(
-            gif_top_row, "FPS가 높거나 크기가 클수록 부드럽고 선명하지만 용량이 커집니다 (기본 15 FPS · 640×360 권장)."
+            gif_top_row, "FPS가 높거나 크기가 클수록 부드럽고 선명하지만 파일 용량이 커집니다."
         )
         gif_form.addRow("FPS / 크기", gif_size_box)
 
@@ -388,6 +420,14 @@ class SettingsPage(QWidget):
         self.audio_format_hint.setText(audio_hints.get(self.audio_format_combo.currentText(), ""))
         self.download_quality_hint.setText(quality_hints.get(self.download_quality_combo.currentText(), ""))
         self.image_format_hint.setText(image_hints.get(self.image_format_combo.currentText(), ""))
+
+    def _apply_gif_preset(self, fps: int, width: int, height: int, colors: str) -> None:
+        self.gif_fps_spin.setValue(fps)
+        self.gif_width_spin.setValue(width)
+        self.gif_height_spin.setValue(height)
+        idx = self.gif_colors_combo.findText(colors)
+        if idx >= 0:
+            self.gif_colors_combo.setCurrentIndex(idx)
 
     def _clear_chzzk_cookies(self) -> None:
         self.chzzk_nid_aut_edit.clear()
