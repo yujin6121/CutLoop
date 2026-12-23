@@ -231,20 +231,29 @@ class _PremiereTrackWidget(QWidget):
             self.seek_requested.emit(sec)
         self.update()
 
+    def _is_light_theme(self) -> bool:
+        """앱 스타일시트 기준으로 라이트/다크 테마를 판별한다 (macOS QPalette 오판 방지)."""
+        win = self.window()
+        sheet = win.styleSheet() if win is not None else ""
+        if "CutLoop Light Theme" in sheet:
+            return True
+        if "CutLoop Dark Theme" in sheet:
+            return False
+        return False
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
 
-        bg_luma = self.palette().window().color().lightness()
-        is_light = bg_luma > 128
+        is_light = self._is_light_theme()
 
         ruler_text_color = QColor("#6e6e73") if is_light else QColor("#8e8e93")
         tick_color = QColor("#d2d2d7") if is_light else QColor("#3a3a3c")
-        track_bg = QColor("#e5e5ea") if is_light else QColor("#18181b")
-        track_border = QColor("#c7c7cc") if is_light else QColor("#2c2c2e")
-        dim_overlay = QColor(0, 0, 0, 125) if not is_light else QColor(255, 255, 255, 150)
-        clip_tint = QColor(10, 132, 255, 36 if self._thumbnails else 80)
+        track_bg = QColor(0, 0, 0, 14) if is_light else QColor(255, 255, 255, 14)
+        track_border = QColor("#d2d2d7") if is_light else QColor("#3a3a3c")
+        dim_overlay = QColor(0, 0, 0, 75) if is_light else QColor(0, 0, 0, 140)
+        clip_tint = QColor(10, 132, 255, 36 if self._thumbnails else 85)
         clip_border = QColor("#0071e3") if is_light else QColor("#2997ff")
         handle_fill = QColor("#0071e3") if is_light else QColor("#2997ff")
         playhead_color = QColor("#ff3b30") if is_light else QColor("#ff453a")
@@ -432,12 +441,12 @@ class TimelinePanel(QFrame):
         self.end_spin.setVisible(False)
         self.end_spin.valueChanged.connect(self._on_values_changed)
 
-        # 깔끔한 MM:SS 타임코드 입력 + In/Out 빠른 버튼
+        # 깔끔한 MM:SS 타임코드 입력 + 시작/종료 지정 버튼
         controls_row = QHBoxLayout()
         controls_row.setSpacing(6)
 
-        self.set_start_btn = QPushButton("In")
-        self.set_start_btn.setFixedWidth(36)
+        self.set_start_btn = QPushButton("시작 지정")
+        self.set_start_btn.setObjectName("timelineCompactBtn")
         self.set_start_btn.setToolTip("현재 재생 위치를 시작점으로 지정")
         self.set_start_btn.clicked.connect(self._set_start_current)
         controls_row.addWidget(self.set_start_btn)
@@ -445,7 +454,7 @@ class TimelinePanel(QFrame):
         self.start_time_edit = QLineEdit("00:00")
         self.start_time_edit.setObjectName("timecodeInput")
         self.start_time_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.start_time_edit.setFixedWidth(78)
+        self.start_time_edit.setFixedWidth(84)
         self.start_time_edit.setToolTip("시작 시간 입력 (예: 01:30 또는 90)")
         self.start_time_edit.editingFinished.connect(self._on_start_text_committed)
         controls_row.addWidget(self.start_time_edit)
@@ -457,13 +466,13 @@ class TimelinePanel(QFrame):
         self.end_time_edit = QLineEdit("00:00")
         self.end_time_edit.setObjectName("timecodeInput")
         self.end_time_edit.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.end_time_edit.setFixedWidth(78)
+        self.end_time_edit.setFixedWidth(84)
         self.end_time_edit.setToolTip("종료 시간 입력 (예: 02:45 또는 165)")
         self.end_time_edit.editingFinished.connect(self._on_end_text_committed)
         controls_row.addWidget(self.end_time_edit)
 
-        self.set_end_btn = QPushButton("Out")
-        self.set_end_btn.setFixedWidth(44)
+        self.set_end_btn = QPushButton("종료 지정")
+        self.set_end_btn.setObjectName("timelineCompactBtn")
         self.set_end_btn.setToolTip("현재 재생 위치를 종료점으로 지정")
         self.set_end_btn.clicked.connect(self._set_end_current)
         controls_row.addWidget(self.set_end_btn)

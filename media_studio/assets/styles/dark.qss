@@ -720,9 +720,15 @@ QLabel {
 /* ===== Timeline Panel ===== */
 
 #timelinePanel {
-    background-color: transparent;
-    border: none;
-    padding: 0px;
+    background-color: #1c1c1e;
+    border: 1px solid #2c2c2e;
+    border-radius: 10px;
+    padding: 10px 12px;
+}
+
+#timelineCompactBtn {
+    padding: 4px 10px;
+    font-size: 12px;
 }
 
 #timecodeInput {
