@@ -53,6 +53,8 @@ class VideoPage(QWidget):
         self.ffmpeg_manager = ffmpeg_manager or FFmpegManager()
         self.current_media_path: Optional[str] = None
         self.last_output_path: Optional[str] = None
+        self._target_size_mb: Optional[float] = None
+        self._aspect_ratio: Optional[str] = None
         self._init_ui()
         self.apply_settings(self.settings_manager.get_all())
 
@@ -112,6 +114,22 @@ class VideoPage(QWidget):
         settings_form.setSpacing(8)
         settings_form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.ExpandingFieldsGrow)
         settings_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.WrapAllRows)
+
+        # 초보자용 원클릭 간편 프리셋
+        self.preset_combo = QComboBox()
+        self.preset_combo.addItems([
+            "직접 설정",
+            "디스코드 10MB 이하",
+            "카카오톡 공유용 (25MB)",
+            "쇼츠/릴스 세로 (9:16 크롭)",
+            "인스타 정사각형 (1:1 크롭)",
+        ])
+        self.preset_combo.currentTextChanged.connect(self._on_preset_changed)
+        settings_form.addRow("간편 프리셋:", self.preset_combo)
+        self.preset_hint_label = QLabel("목적에 맞는 프리셋을 고르면 용량·비율·화질이 자동으로 맞춰집니다.")
+        self.preset_hint_label.setObjectName("fieldHint")
+        self.preset_hint_label.setWordWrap(True)
+        settings_form.addRow(self.preset_hint_label)
 
         self.format_combo = QComboBox()
         self.format_combo.addItems(["MP4", "MKV", "WEBM"])
@@ -263,11 +281,65 @@ class VideoPage(QWidget):
         self.options_dialog.exec()
         self._update_options_summary()
 
+    def _on_preset_changed(self, preset_name: str) -> None:
+        """목표 용량·화면 비율 원클릭 프리셋을 옵션에 반영한다."""
+        if preset_name == "디스코드 10MB 이하":
+            self._target_size_mb = 9.8
+            self._aspect_ratio = None
+            self.stream_copy_check.setChecked(False)
+            self.format_combo.setCurrentText("MP4")
+            self.codec_combo.setCurrentIndex(0)
+            self.resolution_combo.setCurrentText("720p (HD)")
+            self.preset_hint_label.setText(
+                "디스코드 무료 업로드 한도(10MB)에 맞춰 영상 길이에 따라 비트레이트를 자동 조절합니다."
+            )
+        elif preset_name == "카카오톡 공유용 (25MB)":
+            self._target_size_mb = 25.0
+            self._aspect_ratio = None
+            self.stream_copy_check.setChecked(False)
+            self.format_combo.setCurrentText("MP4")
+            self.codec_combo.setCurrentIndex(0)
+            self.resolution_combo.setCurrentText("720p (HD)")
+            self.preset_hint_label.setText(
+                "메신저 공유에 알맞은 25MB 이하·720p MP4(H.264)로 자동 압축합니다."
+            )
+        elif preset_name == "쇼츠/릴스 세로 (9:16 크롭)":
+            self._target_size_mb = None
+            self._aspect_ratio = "9:16"
+            self.stream_copy_check.setChecked(False)
+            self.format_combo.setCurrentText("MP4")
+            self.codec_combo.setCurrentIndex(0)
+            self.resolution_combo.setCurrentText("1080p (FHD)")
+            self.preset_hint_label.setText(
+                "가로 영상의 중앙을 9:16 세로 비율(1080×1920)로 크롭해 쇼츠·릴스에 맞게 저장합니다."
+            )
+        elif preset_name == "인스타 정사각형 (1:1 크롭)":
+            self._target_size_mb = None
+            self._aspect_ratio = "1:1"
+            self.stream_copy_check.setChecked(False)
+            self.format_combo.setCurrentText("MP4")
+            self.codec_combo.setCurrentIndex(0)
+            self.resolution_combo.setCurrentText("1080p (FHD)")
+            self.preset_hint_label.setText(
+                "영상 중앙을 1:1 정사각형(1080×1080)으로 크롭해 SNS 피드에 맞게 저장합니다."
+            )
+        else:
+            self._target_size_mb = None
+            self._aspect_ratio = None
+            self.preset_hint_label.setText(
+                "목적에 맞는 프리셋을 고르면 용량·비율·화질이 자동으로 맞춰집니다."
+            )
+        if hasattr(self, "options_summary_label"):
+            self._update_options_summary()
+
     def _update_options_summary(self) -> None:
         fmt = self.format_combo.currentText()
         res = self.resolution_combo.currentText().split(" ")[0]
+        preset = self.preset_combo.currentText() if hasattr(self, "preset_combo") else "직접 설정"
         if self.stream_copy_check.isChecked():
             summary = f"{fmt} · 빠르게 자르기 (화질 유지)"
+        elif preset != "직접 설정":
+            summary = f"{preset} · {fmt} · {res}"
         else:
             quality = self.quality_combo.currentText().split(" (")[0]
             summary = f"{fmt} · {res} · {quality}"
@@ -444,6 +516,8 @@ class VideoPage(QWidget):
             "start_time": start_sec if start_sec > 0 else None,
             "end_time": end_sec if (self.preview_panel.get_duration_seconds() > 0 and end_sec < self.preview_panel.get_duration_seconds()) else None,
             "stream_copy": self.stream_copy_check.isChecked(),
+            "target_size_mb": None if self.stream_copy_check.isChecked() else self._target_size_mb,
+            "aspect_ratio": None if self.stream_copy_check.isChecked() else self._aspect_ratio,
         }
         if audio_only:
             settings["format"] = str(self.settings_manager.get("default_audio_format", "mp3")).lower()

@@ -228,6 +228,8 @@ class AutomationService:
         start_time: Optional[float] = None,
         end_time: Optional[float] = None,
         stream_copy: bool = False,
+        target_size_mb: Optional[float] = None,
+        aspect_ratio: Optional[str] = None,
     ) -> dict[str, Any]:
         """동영상을 변환하거나 구간을 자른다."""
         src = Path(input_path)
@@ -252,6 +254,8 @@ class AutomationService:
             start_time=start_time,
             end_time=end_time,
             stream_copy=stream_copy,
+            target_size_mb=target_size_mb,
+            aspect_ratio=aspect_ratio,
         )
         if res.success and res.output_path:
             self._record_history(src.stem, "video", res.output_path)

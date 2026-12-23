@@ -65,6 +65,8 @@ def _build_parser() -> argparse.ArgumentParser:
     p_vid.add_argument("--start", type=float, default=None, help="시작 시간(초)")
     p_vid.add_argument("--end", type=float, default=None, help="종료 시간(초)")
     p_vid.add_argument("--stream-copy", action="store_true", help="재인코딩 없이 빠르게 자르기 (-c copy)")
+    p_vid.add_argument("--target-size-mb", type=float, default=None, help="목표 파일 용량 제한(MB, 예: 10)")
+    p_vid.add_argument("--aspect-ratio", choices=["9:16", "1:1"], default=None, help="화면 비율 중앙 크롭 (9:16 쇼츠/릴스, 1:1 정사각형)")
 
     # extract-audio
     p_aud = sub.add_parser("extract-audio", help="오디오 추출 및 변환")
@@ -154,6 +156,8 @@ def main(argv: Optional[list[str]] = None) -> int:
                 start_time=args.start,
                 end_time=args.end,
                 stream_copy=args.stream_copy,
+                target_size_mb=args.target_size_mb,
+                aspect_ratio=args.aspect_ratio,
             )
         elif args.command == "extract-audio":
             result = service.extract_audio(

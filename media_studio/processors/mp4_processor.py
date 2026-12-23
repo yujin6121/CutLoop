@@ -35,6 +35,22 @@ class Mp4Processor:
         self.ffmpeg_manager = ffmpeg_manager or FFmpegManager()
         self.extractor = MediaInfoExtractor(self.ffmpeg_manager)
 
+    @staticmethod
+    def calculate_target_bitrates(
+        target_size_mb: float,
+        duration_sec: float,
+        include_audio: bool = True,
+    ) -> tuple[int, int]:
+        """목표 용량(MB)과 길이에 맞춰 (비디오 kbps, 오디오 kbps)를 계산한다."""
+        dur = max(1.0, float(duration_sec))
+        # 컨테이너 오버헤드를 고려해 목표 용량의 92%를 비트 예산으로 잡는다.
+        total_kbps = int((float(target_size_mb) * 0.92 * 8.0 * 1024.0) / dur)
+        if not include_audio:
+            return max(150, total_kbps), 0
+        audio_kbps = 128 if total_kbps >= 900 else (96 if total_kbps >= 450 else 64)
+        video_kbps = max(150, total_kbps - audio_kbps)
+        return video_kbps, audio_kbps
+
     def build_convert_args(
         self,
         input_path: str,
@@ -47,6 +63,9 @@ class Mp4Processor:
         start_time: Optional[float] = None,
         end_time: Optional[float] = None,
         stream_copy: bool = False,
+        target_size_mb: Optional[float] = None,
+        aspect_ratio: Optional[str] = None,
+        duration_hint: Optional[float] = None,
     ) -> list[str]:
         """변환용 FFmpeg 명령어 인자를 구성한다."""
         args = ["-y"]
@@ -78,8 +97,18 @@ class Mp4Processor:
         else:
             args.extend(["-c:v", "libx264", "-pix_fmt", "yuv420p"])
 
-        # Quality / Bitrate
-        if bitrate:
+        # Quality / Bitrate (목표 용량이 지정되면 길이에 맞춰 자동 계산)
+        audio_bitrate_str = "160k" if is_webm else "192k"
+        if target_size_mb and target_size_mb > 0 and duration_hint and duration_hint > 0:
+            v_kbps, a_kbps = self.calculate_target_bitrates(target_size_mb, duration_hint, include_audio)
+            args.extend([
+                "-b:v", f"{v_kbps}k",
+                "-maxrate", f"{int(v_kbps * 1.15)}k",
+                "-bufsize", f"{int(v_kbps * 2)}k",
+            ])
+            if a_kbps > 0:
+                audio_bitrate_str = f"{a_kbps}k"
+        elif bitrate:
             args.extend(["-b:v", bitrate])
         elif is_webm:
             # VP9 CRF는 0~63 범위. -b:v 0과 함께 써야 CRF 모드가 된다.
@@ -88,7 +117,7 @@ class Mp4Processor:
         else:
             args.extend(["-crf", str(crf)])
 
-        # Resolution scaling
+        # Resolution scaling & Aspect ratio crop
         res_map = {
             "2160p": 2160,
             "1440p": 1440,
@@ -97,18 +126,31 @@ class Mp4Processor:
             "480p": 480,
             "360p": 360,
         }
-        if resolution:
+        vf_filters: list[str] = []
+        ratio_clean = (aspect_ratio or "").strip()
+        if ratio_clean == "9:16":
+            target_w, target_h = (720, 1280) if (resolution and "720p" in resolution) else (1080, 1920)
+            vf_filters.append("crop='min(iw,ih*9/16)':'min(ih,iw*16/9)'")
+            vf_filters.append(f"scale={target_w}:{target_h}")
+        elif ratio_clean == "1:1":
+            target_dim = 720 if (resolution and "720p" in resolution) else 1080
+            vf_filters.append("crop='min(iw,ih)':'min(iw,ih)'")
+            vf_filters.append(f"scale={target_dim}:{target_dim}")
+        elif resolution:
             for k, h in res_map.items():
                 if k in resolution:
-                    args.extend(["-vf", f"scale=-2:{h}"])
+                    vf_filters.append(f"scale=-2:{h}")
                     break
+
+        if vf_filters:
+            args.extend(["-vf", ",".join(vf_filters)])
 
         # Audio
         if include_audio:
             if is_webm:
-                args.extend(["-c:a", "libopus", "-b:a", "160k"])
+                args.extend(["-c:a", "libopus", "-b:a", audio_bitrate_str])
             else:
-                args.extend(["-c:a", "aac", "-b:a", "192k"])
+                args.extend(["-c:a", "aac", "-b:a", audio_bitrate_str])
         else:
             args.append("-an")
 
@@ -129,6 +171,8 @@ class Mp4Processor:
         cancel_event: Optional[object] = None,
         progress_callback: Optional[Callable[[int], None]] = None,
         stream_copy: bool = False,
+        target_size_mb: Optional[float] = None,
+        aspect_ratio: Optional[str] = None,
     ) -> VideoProcessingResult:
         """동영상을 변환하여 출력 파일로 저장한다."""
         in_p = Path(input_path)
@@ -137,6 +181,12 @@ class Mp4Processor:
 
         out_p = Path(output_path)
         out_p.parent.mkdir(parents=True, exist_ok=True)
+
+        # 진행률 및 목표 용량 비트레이트 계산용 총 길이 조회
+        total_duration = compute_total_duration(
+            str(in_p), start_time=start_time, end_time=end_time,
+            ffmpeg_manager=self.ffmpeg_manager,
+        )
 
         args = self.build_convert_args(
             input_path=str(in_p),
@@ -149,15 +199,12 @@ class Mp4Processor:
             start_time=start_time,
             end_time=end_time,
             stream_copy=stream_copy,
+            target_size_mb=target_size_mb,
+            aspect_ratio=aspect_ratio,
+            duration_hint=total_duration,
         )
 
         cmd = self.ffmpeg_manager.get_ffmpeg_command(args)
-
-        # 진행률 계산용 총 길이. 구간 지정이 없으면 ffprobe로 파일 길이를 조회한다.
-        total_duration = compute_total_duration(
-            str(in_p), start_time=start_time, end_time=end_time,
-            ffmpeg_manager=self.ffmpeg_manager,
-        )
 
         try:
             returncode, stderr = run_ffmpeg(

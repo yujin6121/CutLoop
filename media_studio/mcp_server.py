@@ -69,6 +69,8 @@ TOOLS: list[dict[str, Any]] = [
                 "start_time": {"type": "number"},
                 "end_time": {"type": "number"},
                 "stream_copy": {"type": "boolean", "default": False},
+                "target_size_mb": {"type": "number", "description": "목표 용량 제한(MB, 예: 10이면 디스코드 10MB 이하 자동 맞춤)"},
+                "aspect_ratio": {"type": "string", "enum": ["9:16", "1:1"], "description": "9:16 쇼츠/릴스 세로 크롭 또는 1:1 정사각형 크롭"},
             },
             "required": ["input_path"],
         },
