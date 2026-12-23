@@ -356,9 +356,25 @@ class MainWindow(QMainWindow):
     def _on_clipboard_download_clicked(self) -> None:
         url = self._clipboard_url
         platform = self._clipboard_platform
+        if not url:
+            app = QApplication.instance()
+            clipboard = app.clipboard() if app is not None else None
+            text = (clipboard.text() or "").strip() if clipboard is not None else ""
+            if is_chzzk_url(text):
+                url, platform = text, "chzzk"
+            elif is_youtube_url(text):
+                url, platform = text, "youtube"
         self._dismiss_clipboard_banner()
-        if url:
+        if not url:
+            return
+        try:
             self.open_url_download_dialog(url, target_tab="video", platform=platform)
+        except Exception as exc:
+            QMessageBox.warning(
+                self,
+                "다운로드 창 열기 실패",
+                f"다운로드 창을 여는 중 오류가 발생했습니다.\n{exc}",
+            )
 
     def _dismiss_clipboard_banner(self) -> None:
         if self._clipboard_url:
@@ -511,6 +527,8 @@ class MainWindow(QMainWindow):
                 lambda _result, d=dialog: self._open_dialogs.remove(d) if d in self._open_dialogs else None
             )
             dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
             return
 
         dialog = UrlDownloadDialog(
@@ -530,6 +548,8 @@ class MainWindow(QMainWindow):
         self._open_dialogs.append(dialog)
         dialog.finished.connect(lambda _result, d=dialog: self._open_dialogs.remove(d) if d in self._open_dialogs else None)
         dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def _enqueue_url_download(self, download_settings: dict) -> str:
         task = DownloadTask(download_settings, ffmpeg_manager=self.ffmpeg_manager)
@@ -641,6 +661,8 @@ class MainWindow(QMainWindow):
             lambda _result, d=dialog: self._open_dialogs.remove(d) if d in self._open_dialogs else None
         )
         dialog.show()
+        dialog.raise_()
+        dialog.activateWindow()
 
     def _enqueue_batch_tasks(self, items: list[dict]) -> list[str]:
         task_ids: list[str] = []
