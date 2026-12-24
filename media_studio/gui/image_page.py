@@ -11,6 +11,7 @@ from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
+    QCheckBox,
     QComboBox,
     QDialog,
     QDoubleSpinBox,
@@ -138,6 +139,9 @@ class ImagePage(QWidget):
         self.interval_spin.setValue(5.0)
         self.interval_spin.setSuffix(" 초 간격")
         options_form.addRow("추출 간격:", self.interval_spin)
+
+        self.accurate_seek_check = QCheckBox("정확한 프레임 탐색 (느리지만 정밀)")
+        options_form.addRow("", self.accurate_seek_check)
 
         right_layout.addWidget(self.options_group)
 
@@ -312,6 +316,13 @@ class ImagePage(QWidget):
             return ".webp"
         return ".png"
 
+    def _format_timestamp_for_filename(self, seconds: float) -> str:
+        """캡처 시간을 파일명에 안전하게 사용 가능한 HH-MM-SS 문자열로 변환한다."""
+        total = max(0, int(round(seconds)))
+        hours, rem = divmod(total, 3600)
+        minutes, secs = divmod(rem, 60)
+        return f"{hours:02d}-{minutes:02d}-{secs:02d}"
+
     def _default_output_path(self) -> Optional[Path]:
         if not self.current_media_path:
             return None
@@ -319,8 +330,13 @@ class ImagePage(QWidget):
         out_dir = resolve_directory(self.settings_manager.get("default_output_directory"))
         if self.radio_interval.isChecked():
             return unique_path(out_dir / f"{source.stem}_frames")
+        if self.radio_custom_time.isChecked():
+            time_point = self.custom_time_spin.value()
+        else:
+            time_point = self.preview_panel.get_current_position_seconds()
+        timestamp = self._format_timestamp_for_filename(time_point)
         return unique_path(
-            out_dir / f"{source.stem}_frame{self._selected_extension()}",
+            out_dir / f"{source.stem}_{timestamp}{self._selected_extension()}",
             source=source,
         )
 
@@ -444,5 +460,6 @@ class ImagePage(QWidget):
             "start_time": start_sec,
             "end_time": end_sec,
             "interval": interval,
+            "accurate_seek": self.accurate_seek_check.isChecked(),
         }
         self.capture_requested.emit(settings)

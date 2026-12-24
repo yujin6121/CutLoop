@@ -163,6 +163,7 @@ class ImageCaptureTask(Task):
                 end_time=self.settings.get("end_time"),
                 image_format=self.settings.get("format", "png"),
                 width=self.settings.get("width"),
+                quality=self.settings.get("quality", 95),
                 cancel_event=self._cancelled,
                 progress_callback=self.report_progress,
             )
@@ -174,6 +175,7 @@ class ImageCaptureTask(Task):
                 image_format=self.settings.get("format", "png"),
                 quality=self.settings.get("quality", 95),
                 width=self.settings.get("width"),
+                accurate_seek=self.settings.get("accurate_seek", False),
             )
         self.result = res
         if not res.success and not self.is_cancelled():

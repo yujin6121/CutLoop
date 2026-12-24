@@ -39,6 +39,7 @@ class ImageProcessor:
         image_format: str = "png",
         width: Optional[int] = None,
         quality: int = 95,
+        accurate_seek: bool = False,
     ) -> ImageProcessingResult:
         """지정한 시점의 단일 프레임을 캡처한다."""
         in_p = Path(input_path)
@@ -48,7 +49,12 @@ class ImageProcessor:
         out_p = Path(output_path)
         out_p.parent.mkdir(parents=True, exist_ok=True)
 
-        args = ["-y", "-ss", str(time_seconds), "-i", str(in_p)]
+        args = ["-y"]
+        if not accurate_seek:
+            args.extend(["-ss", str(time_seconds)])
+        args.extend(["-i", str(in_p)])
+        if accurate_seek:
+            args.extend(["-ss", str(time_seconds)])
 
         vf_filters = []
         if width and width > 0:
@@ -99,6 +105,7 @@ class ImageProcessor:
         end_time: Optional[float] = None,
         image_format: str = "png",
         width: Optional[int] = None,
+        quality: int = 95,
         cancel_event: Optional[object] = None,
         progress_callback: Optional[Callable[[int], None]] = None,
     ) -> ImageProcessingResult:
@@ -113,6 +120,11 @@ class ImageProcessor:
         fmt = image_format.lower()
         ext = "png" if fmt == "png" else ("jpg" if fmt in ["jpg", "jpeg"] else "webp")
         output_pattern = str(out_dir_p / f"frame_%05d.{ext}")
+        existing_files = {
+            f: (f.stat().st_mtime_ns, f.stat().st_size)
+            for f in out_dir_p.glob(f"frame_*.{ext}")
+            if f.is_file()
+        }
 
         args = ["-y"]
         if start_time is not None and start_time > 0:
@@ -128,7 +140,13 @@ class ImageProcessor:
         if width and width > 0:
             filter_str += f",scale={width}:-1"
 
-        args.extend(["-vf", filter_str, output_pattern])
+        args.extend(["-vf", filter_str])
+        if fmt in ["jpg", "jpeg"]:
+            q_val = max(1, min(31, int(31 - (quality * 30 / 100))))
+            args.extend(["-q:v", str(q_val)])
+        elif fmt == "webp":
+            args.extend(["-quality", str(quality)])
+        args.append(output_pattern)
 
         cmd = self.ffmpeg_manager.get_ffmpeg_command(args)
 
@@ -156,7 +174,11 @@ class ImageProcessor:
 
             # 취소되지 않은 정상 종료인데 returncode가 0이 아닌 마지막 프레임 상황 등은
             # 생성된 파일로 판단한다.
-            extracted_files = sorted([str(f) for f in out_dir_p.glob(f"frame_*.{ext}")])
+            extracted_files = sorted(
+                str(f) for f in out_dir_p.glob(f"frame_*.{ext}")
+                if f.is_file() and (f not in existing_files or
+                    (f.stat().st_mtime_ns, f.stat().st_size) != existing_files[f])
+            )
             if not extracted_files:
                 return ImageProcessingResult(
                     success=False,
