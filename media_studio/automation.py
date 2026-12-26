@@ -149,7 +149,7 @@ class AutomationService:
             "codec_name": info.codec_name,
             "video_codec": info.video_codec,
             "audio_codec": info.audio_codec,
-            "bitrate": info.bitrate,
+            "bitrate": info.bit_rate,
             "file_size_bytes": p.stat().st_size if p.is_file() else 0,
         }
 
