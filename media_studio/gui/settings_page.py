@@ -227,6 +227,15 @@ class SettingsPage(QWidget):
         image_box, self.image_format_hint = self._field_with_hint(self.image_format_combo)
         format_form.addRow("이미지 포맷", image_box)
 
+        self.hw_accel_combo = QComboBox()
+        self.hw_accel_combo.addItem("자동 (GPU 권장 · 실패 시 CPU)", "auto")
+        self.hw_accel_combo.addItem("끄기 (CPU만 사용)", "off")
+        hw_box, self.hw_accel_hint = self._field_with_hint(
+            self.hw_accel_combo,
+            "MP4 H.264/H.265 변환 시 NVENC / QSV / AMF / VideoToolbox를 자동 감지해 사용합니다.",
+        )
+        format_form.addRow("하드웨어 가속", hw_box)
+
         layout.addWidget(format_group)
 
         gif_group = QGroupBox("GIF 기본값")
@@ -635,6 +644,10 @@ class SettingsPage(QWidget):
         self.chzzk_nid_aut_edit.setText(str(settings.get("chzzk_nid_aut", "")))
         self.chzzk_nid_ses_edit.setText(str(settings.get("chzzk_nid_ses", "")))
         self.enable_notifications_check.setChecked(bool(settings.get("enable_notifications", True)))
+        hw_mode = str(settings.get("hardware_acceleration", "auto")).lower()
+        hw_idx = self.hw_accel_combo.findData("off" if hw_mode in ("off", "false", "0", "none", "cpu") else "auto")
+        if hw_idx >= 0:
+            self.hw_accel_combo.setCurrentIndex(hw_idx)
         self.enable_cli_check.setChecked(bool(settings.get("enable_cli", True)))
         self.enable_mcp_check.setChecked(bool(settings.get("enable_mcp", True)))
         self._update_media_hints()
@@ -657,6 +670,7 @@ class SettingsPage(QWidget):
             "chzzk_nid_aut": self.chzzk_nid_aut_edit.text().strip(),
             "chzzk_nid_ses": self.chzzk_nid_ses_edit.text().strip(),
             "enable_notifications": self.enable_notifications_check.isChecked(),
+            "hardware_acceleration": self.hw_accel_combo.currentData() or "auto",
             "enable_cli": self.enable_cli_check.isChecked(),
             "enable_mcp": self.enable_mcp_check.isChecked(),
         }

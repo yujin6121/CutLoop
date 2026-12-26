@@ -38,6 +38,8 @@ class FFmpegManager:
         self.ffprobe_version: tuple[int, ...] = ()
         self.ffmpeg_detected = False
         self.ffprobe_detected = False
+        self._hw_encoder_cache: dict[str, Optional[str]] = {}
+        self._available_encoders: Optional[set[str]] = None
         self._detect()
 
     def _detect(self) -> None:
@@ -46,6 +48,8 @@ class FFmpegManager:
         self.ffprobe_detected = False
         self.ffmpeg_version = ()
         self.ffprobe_version = ()
+        self._hw_encoder_cache = {}
+        self._available_encoders = None
 
         self.ffmpeg_path = self._find_ffmpeg()
         self.ffprobe_path = self._find_ffprobe()
@@ -138,6 +142,84 @@ class FFmpegManager:
             return tuple(int(x) for x in version_str.split(".")[:2])
         except (subprocess.CalledProcessError, IndexError, ValueError, OSError):
             return ()
+
+    @staticmethod
+    def hw_encoder_candidates(codec: str = "h264", platform: Optional[str] = None) -> tuple[str, ...]:
+        """플랫폼 및 코덱별 하드웨어 인코더 우선순위를 반환한다."""
+        plat = platform or sys.platform
+        fam = "hevc" if ("265" in codec.lower() or "hevc" in codec.lower()) else "h264"
+        if plat == "win32":
+            return (f"{fam}_nvenc", f"{fam}_qsv", f"{fam}_amf")
+        if plat == "darwin":
+            return (f"{fam}_videotoolbox",)
+        return (f"{fam}_nvenc", f"{fam}_vaapi")
+
+    @staticmethod
+    def _run_probe(cmd: list[str], timeout: float = 5.0) -> Optional[subprocess.CompletedProcess]:
+        kwargs: dict = {
+            "capture_output": True,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "timeout": timeout,
+            "check": False,
+        }
+        if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+            kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+        try:
+            return subprocess.run(cmd, **kwargs)
+        except (OSError, subprocess.SubprocessError):
+            return None
+
+    def _get_available_encoders(self) -> set[str]:
+        if self._available_encoders is not None:
+            return self._available_encoders
+        if not self.ffmpeg_path:
+            self._available_encoders = set()
+            return self._available_encoders
+        res = self._run_probe([self.ffmpeg_path, "-hide_banner", "-encoders"], timeout=5.0)
+        names: set[str] = set()
+        if res and res.returncode == 0 and res.stdout:
+            for line in res.stdout.splitlines():
+                parts = line.strip().split()
+                if len(parts) >= 2 and parts[0].startswith(("V", "A")):
+                    names.add(parts[1])
+        self._available_encoders = names
+        return names
+
+    def _probe_hw_encoder(self, encoder: str) -> bool:
+        """1프레임 더미 인코딩으로 실제 GPU/드라이버 동작 여부를 확인한다."""
+        if not self.ffmpeg_path:
+            return False
+        cmd = [
+            self.ffmpeg_path, "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "color=c=black:s=256x256:d=0.1",
+            "-frames:v", "1", "-c:v", encoder, "-f", "null", "-",
+        ]
+        res = self._run_probe(cmd, timeout=5.0)
+        return bool(res and res.returncode == 0)
+
+    def detect_hw_encoder(self, codec: str = "h264") -> Optional[str]:
+        """현재 시스템에서 실제로 동작하는 하드웨어 인코더를 감지해 캐싱한다."""
+        fam = "hevc" if ("265" in codec.lower() or "hevc" in codec.lower()) else "h264"
+        if fam in self._hw_encoder_cache:
+            return self._hw_encoder_cache[fam]
+
+        if not self.ffmpeg_detected or not self.ffmpeg_path:
+            self._hw_encoder_cache[fam] = None
+            return None
+
+        available = self._get_available_encoders()
+        selected: Optional[str] = None
+        for candidate in self.hw_encoder_candidates(fam):
+            if candidate not in available:
+                continue
+            if self._probe_hw_encoder(candidate):
+                selected = candidate
+                break
+
+        self._hw_encoder_cache[fam] = selected
+        return selected
 
     def check_requirements(self) -> bool:
         """FFmpeg와 FFprobe가 필수 요구사항을 만족하는지 확인한다."""

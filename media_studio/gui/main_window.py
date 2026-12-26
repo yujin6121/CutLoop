@@ -999,7 +999,12 @@ class MainWindow(QMainWindow):
             task = AudioExtractTask(settings, ffmpeg_manager=self.ffmpeg_manager)
             self._execute_task(task, name, "audio", settings["input_path"], self.video_page)
         else:
-            task = VideoConvertTask(settings, ffmpeg_manager=self.ffmpeg_manager)
+            video_settings = dict(settings)
+            video_settings.setdefault(
+                "hardware_acceleration",
+                str(self.settings_manager.get("hardware_acceleration", "auto")),
+            )
+            task = VideoConvertTask(video_settings, ffmpeg_manager=self.ffmpeg_manager)
             self._execute_task(task, name, "video", settings["input_path"], self.video_page)
 
     def _start_audio_task(self, settings: dict) -> None:

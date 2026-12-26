@@ -49,6 +49,7 @@ class VideoConvertTask(Task):
             stream_copy=self.settings.get("stream_copy", False),
             target_size_mb=self.settings.get("target_size_mb"),
             aspect_ratio=self.settings.get("aspect_ratio"),
+            hardware_acceleration=self.settings.get("hardware_acceleration", "auto"),
         )
         self.result = res
         if not res.success and not self.is_cancelled():
