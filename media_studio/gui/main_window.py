@@ -99,6 +99,8 @@ class MainWindow(QMainWindow):
         self._schedule_auto_update_check()
 
     def _should_auto_check_updates(self, now_ts: Optional[float] = None) -> bool:
+        if self.settings_manager.get("block_updates", False):
+            return False
         if not self.settings_manager.get("auto_check_updates", True):
             return False
         now = time.time() if now_ts is None else now_ts
@@ -120,7 +122,22 @@ class MainWindow(QMainWindow):
         self._auto_update_thread.result_ready.connect(self._on_auto_update_result)
         self._auto_update_thread.start()
 
+    def _build_update_dialog(self, result):
+        """업데이트 알림 팝업(QMessageBox)을 생성해 반환한다."""
+        latest = str(getattr(result, "latest_version", "") or "").strip()
+        box = QMessageBox(self)
+        box.setWindowTitle("업데이트 알림")
+        box.setText(f"새 버전 CutLoop v{latest}을(를) 사용할 수 있습니다.")
+        if getattr(result, "release_notes", ""):
+            box.setInformativeText(result.release_notes[:400])
+        go_btn = box.addButton("설정에서 업데이트", QMessageBox.ButtonRole.AcceptRole)
+        skip_btn = box.addButton("이 버전 건너뛰기", QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton("나중에", QMessageBox.ButtonRole.RejectRole)
+        return box, go_btn, skip_btn
+
     def _on_auto_update_result(self, result) -> None:
+        if self.settings_manager.get("block_updates", False):
+            return
         if getattr(result, "status", "") != "update_available":
             return
         latest = str(getattr(result, "latest_version", "") or "").strip()
@@ -130,14 +147,7 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"새 버전(v{latest})을 사용할 수 있습니다.", 10000)
         if hasattr(self, "settings_page"):
             self.settings_page._on_update_check_finished(result)
-        box = QMessageBox(self)
-        box.setWindowTitle("업데이트 알림")
-        box.setText(f"새 버전 CutLoop v{latest}을(를) 사용할 수 있습니다.")
-        if getattr(result, "release_notes", ""):
-            box.setInformativeText(result.release_notes[:400])
-        go_btn = box.addButton("설정에서 업데이트", QMessageBox.ButtonRole.AcceptRole)
-        skip_btn = box.addButton("이 버전 건너뛰기", QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton("나중에", QMessageBox.ButtonRole.RejectRole)
+        box, go_btn, skip_btn = self._build_update_dialog(result)
         box.exec()
         clicked = box.clickedButton()
         if clicked is go_btn:

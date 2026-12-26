@@ -252,6 +252,10 @@ class SettingsPage(QWidget):
         self.auto_check_updates_check = QCheckBox("시작 시 업데이트 자동 확인 (24시간 주기)")
         update_form.addRow("자동 확인", self.auto_check_updates_check)
 
+        self.block_updates_check = QCheckBox("업데이트 차단 (자동·수동 확인 및 다운로드 비활성화)")
+        self.block_updates_check.toggled.connect(self._apply_update_block_state)
+        update_form.addRow("업데이트 차단", self.block_updates_check)
+
         layout.addWidget(update_group)
         layout.addStretch()
         return self._wrap_tab_scroll(tab)
@@ -586,8 +590,24 @@ class SettingsPage(QWidget):
         self.chzzk_nid_aut_edit.clear()
         self.chzzk_nid_ses_edit.clear()
 
+    def _apply_update_block_state(self, blocked: bool) -> None:
+        self.check_update_btn.setEnabled(not blocked)
+        self.auto_check_updates_check.setEnabled(not blocked)
+        if blocked:
+            self.cancel_update_download()
+            self.download_update_btn.setVisible(False)
+            self.open_release_btn.setVisible(False)
+            self.release_notes_btn.setVisible(False)
+            self.update_status_label.setText("업데이트가 차단되어 있습니다.")
+        elif not (self._update_thread is not None and self._update_thread.isRunning()):
+            if self.update_status_label.text() == "업데이트가 차단되어 있습니다.":
+                self.update_status_label.setText("GitHub Releases에서 새 버전이 있는지 확인합니다.")
+
     def check_for_app_updates(self) -> None:
         """GitHub Releases에서 최신 버전을 비동기로 확인한다."""
+        if self.block_updates_check.isChecked():
+            self.update_status_label.setText("업데이트가 차단되어 있습니다.")
+            return
         if self._update_thread is not None and self._update_thread.isRunning():
             return
         if self._update_download_thread is not None and self._update_download_thread.isRunning():
@@ -626,6 +646,9 @@ class SettingsPage(QWidget):
 
     def start_update_download(self) -> None:
         """감지된 최신 버전 설치 파일을 앱 내에서 다운로드한다."""
+        if self.block_updates_check.isChecked():
+            self.update_status_label.setText("업데이트가 차단되어 있습니다.")
+            return
         result = self._latest_update_result
         if not result or not result.asset_url:
             return
@@ -828,6 +851,8 @@ class SettingsPage(QWidget):
         self.chzzk_nid_ses_edit.setText(str(settings.get("chzzk_nid_ses", "")))
         self.enable_notifications_check.setChecked(bool(settings.get("enable_notifications", True)))
         self.auto_check_updates_check.setChecked(bool(settings.get("auto_check_updates", True)))
+        self.block_updates_check.setChecked(bool(settings.get("block_updates", False)))
+        self._apply_update_block_state(self.block_updates_check.isChecked())
         hw_mode = str(settings.get("hardware_acceleration", "auto")).lower()
         hw_idx = self.hw_accel_combo.findData("off" if hw_mode in ("off", "false", "0", "none", "cpu") else "auto")
         if hw_idx >= 0:
@@ -855,6 +880,7 @@ class SettingsPage(QWidget):
             "chzzk_nid_ses": self.chzzk_nid_ses_edit.text().strip(),
             "enable_notifications": self.enable_notifications_check.isChecked(),
             "auto_check_updates": self.auto_check_updates_check.isChecked(),
+            "block_updates": self.block_updates_check.isChecked(),
             "hardware_acceleration": self.hw_accel_combo.currentData() or "auto",
             "enable_cli": self.enable_cli_check.isChecked(),
             "enable_mcp": self.enable_mcp_check.isChecked(),

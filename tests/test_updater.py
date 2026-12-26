@@ -283,3 +283,12 @@ def test_settings_page_update_ui() -> None:
     assert page.release_notes_btn.isHidden() is False
     assert page.download_update_btn.isHidden() is False
     assert "v1.0.0" in page.update_status_label.text()
+
+    # 업데이트 차단 활성화 시 확인·자동 확인·다운로드 모두 비활성화
+    page.block_updates_check.setChecked(True)
+    assert page.check_update_btn.isEnabled() is False
+    assert page.auto_check_updates_check.isEnabled() is False
+    assert page.download_update_btn.isHidden() is True
+    assert "차단" in page.update_status_label.text()
+    page.check_for_app_updates()
+    assert page._update_thread is None

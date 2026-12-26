@@ -27,6 +27,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "enable_notifications": True,
     "hardware_acceleration": "auto",
     "auto_check_updates": True,
+    "block_updates": False,
     "last_update_check_ts": 0.0,
     "skipped_update_version": "",
     "enable_cli": True,
