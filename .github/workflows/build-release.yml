@@ -132,5 +132,5 @@ jobs:
               --repo "${{ github.repository }}" \
               --target "${{ github.sha }}" \
               --title "CutLoop ${{ inputs.version }}" \
-              --generate-release-notes
+              --generate-notes
           fi
