@@ -106,6 +106,12 @@ jobs:
           path: release-files
           merge-multiple: true
 
+      - name: Generate SHA-256 checksums
+        run: |
+          cd release-files
+          sha256sum * > sha256sums.txt
+          cat sha256sums.txt
+
       - name: Create Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -114,4 +120,4 @@ jobs:
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "CutLoop ${{ inputs.version }}" \
-            --notes "Manual build release for macOS (.dmg) and Windows (.exe)."
+            --generate-release-notes

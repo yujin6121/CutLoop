@@ -26,6 +26,9 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "chzzk_nid_ses": "",
     "enable_notifications": True,
     "hardware_acceleration": "auto",
+    "auto_check_updates": True,
+    "last_update_check_ts": 0.0,
+    "skipped_update_version": "",
     "enable_cli": True,
     "enable_mcp": True,
 }
