@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.processors.ffmpeg_runner import subprocess_text_kwargs
 from media_studio.temp_files.temp_file_manager import TempFileManager
 from media_studio.media_info.ffprobe import MediaInfo, MediaInfoExtractor
 
@@ -50,7 +51,7 @@ def _run_proxy_conversion(input_path: str, output_path: str, ffmpeg_path: str) -
         output_path,
     ]
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        res = subprocess.run(cmd, capture_output=True, timeout=600, **subprocess_text_kwargs())
         return res.returncode == 0
     except Exception:
         return False

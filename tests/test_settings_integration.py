@@ -146,7 +146,7 @@ def test_pages_use_configured_output_directory(qapp, tmp_path):
     assert Path(video.output_path_edit.text()) == out_dir / "clip_converted.webm"
     assert Path(audio.output_path_edit.text()) == out_dir / "clip.flac"
     assert Path(gif.output_path_edit.text()) == out_dir / "clip.gif"
-    assert Path(image.output_path_edit.text()) == out_dir / "clip_frame.webp"
+    assert Path(image.output_path_edit.text()) == out_dir / "clip_00-00-00.webp"
 
 
 class _BlockingTask(Task):

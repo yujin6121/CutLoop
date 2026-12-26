@@ -9,7 +9,11 @@ from typing import Callable, Optional
 import subprocess
 
 from media_studio.processors.ffmpeg_manager import FFmpegManager
-from media_studio.processors.ffmpeg_runner import compute_total_duration, run_ffmpeg
+from media_studio.processors.ffmpeg_runner import (
+    compute_total_duration,
+    run_ffmpeg,
+    subprocess_text_kwargs,
+)
 
 CANCELLED_RETURN_CODE = -255
 
@@ -77,7 +81,7 @@ class ImageProcessor:
         cmd = self.ffmpeg_manager.get_ffmpeg_command(args)
 
         try:
-            res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            res = subprocess.run(cmd, capture_output=True, check=False, **subprocess_text_kwargs())
             if res.returncode != 0:
                 return ImageProcessingResult(
                     success=False,

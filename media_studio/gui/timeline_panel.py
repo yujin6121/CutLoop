@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from media_studio.gui.preview_panel import format_time
 from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.processors.ffmpeg_runner import subprocess_creation_flags
 
 _THUMB_COUNT = 10
 
@@ -529,12 +530,15 @@ class TimelinePanel(QFrame):
                 "-q:v", "6",
                 out_pattern,
             ])
-            subprocess.run(
-                cmd,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=15,
-            )
+            run_kwargs: dict = {
+                "stdout": subprocess.DEVNULL,
+                "stderr": subprocess.DEVNULL,
+                "timeout": 15,
+            }
+            flags = subprocess_creation_flags()
+            if flags:
+                run_kwargs["creationflags"] = flags
+            subprocess.run(cmd, **run_kwargs)
             images: list[bytes] = []
             for img_path in sorted(tmp_dir.glob("thumb_*.jpg")):
                 try:

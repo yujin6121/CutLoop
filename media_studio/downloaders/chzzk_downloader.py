@@ -28,6 +28,7 @@ from media_studio.downloaders.yt_dlp_downloader import (
     OnlineVideoInfo,
 )
 from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.processors.ffmpeg_runner import subprocess_creation_flags
 from media_studio.utils.validators import extract_chzzk_content, sanitize_filename
 
 CHZZK_API = "https://api.chzzk.naver.com"
@@ -555,14 +556,17 @@ class ChzzkDownloader:
         cancel_event: Optional[object],
     ) -> tuple[bool, str]:
         cmd = self.ffmpeg_manager.get_ffmpeg_command(cmd_args)
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE,
-            text=True,
-            encoding="utf-8",
-            errors="replace",
-        )
+        popen_kwargs: dict = {
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.PIPE,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+        }
+        flags = subprocess_creation_flags()
+        if flags:
+            popen_kwargs["creationflags"] = flags
+        proc = subprocess.Popen(cmd, **popen_kwargs)
         stderr_lines: list[str] = []
         try:
             assert proc.stderr is not None

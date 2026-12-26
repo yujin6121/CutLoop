@@ -7,6 +7,7 @@ from typing import Optional, Union
 MediaPath = Union[str, Path]
 
 from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.processors.ffmpeg_runner import subprocess_text_kwargs
 
 
 def get_file_size(path: MediaPath) -> Optional[int]:
@@ -25,7 +26,7 @@ def get_file_duration(path: MediaPath, ffmpeg_manager: Optional[FFmpegManager] =
         "-of", "default=noprint_wrappers=1", str(path)
     ])
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        result = subprocess.run(cmd, capture_output=True, check=True, **subprocess_text_kwargs())
         return float(result.stdout.strip())
     except (subprocess.CalledProcessError, ValueError):
         return None

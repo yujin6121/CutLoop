@@ -7,6 +7,7 @@ from typing import Optional, Union
 
 MediaPath = Union[str, Path]
 from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.processors.ffmpeg_runner import subprocess_text_kwargs
 
 
 @dataclass
@@ -89,7 +90,7 @@ class MediaInfoExtractor:
              "-of", "json", path]
         )
         try:
-            result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+            result = subprocess.run(cmd, capture_output=True, check=True, **subprocess_text_kwargs())
         except subprocess.CalledProcessError as e:
             raise MediaInfoError(f"FFprobe 실행 실패: {e.stderr}") from e
 

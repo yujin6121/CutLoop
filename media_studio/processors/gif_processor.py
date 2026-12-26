@@ -12,7 +12,11 @@ from typing import Callable, Optional
 import tempfile
 
 from media_studio.processors.ffmpeg_manager import FFmpegManager
-from media_studio.processors.ffmpeg_runner import compute_total_duration, run_ffmpeg
+from media_studio.processors.ffmpeg_runner import (
+    compute_total_duration,
+    run_ffmpeg,
+    subprocess_text_kwargs,
+)
 from media_studio.media_info.ffprobe import MediaInfoExtractor
 
 CANCELLED_RETURN_CODE = -255
@@ -143,6 +147,127 @@ class GifProcessor:
         )
 
         args.extend([
+            "-threads", "0",
+            "-filter_complex_threads", "0",
+            "-filter_complex", filter_graph,
+            "-loop", str(loop),
+            output_path,
+        ])
+        return args
+
+    def _build_common_input_args(
+        self,
+        input_path: str,
+        start_time: Optional[float] = None,
+        end_time: Optional[float] = None,
+        extra_inputs: Optional[list[str]] = None,
+        filter_threads: bool = False,
+        filter_complex_threads: bool = False,
+    ) -> list[str]:
+        # 전역 옵션(-threads, -filter_threads, -filter_complex_threads)은 반드시 -i 앞에 배치한다.
+        args = ["-y", "-threads", "0"]
+        if filter_threads:
+            args.extend(["-filter_threads", "0"])
+        if filter_complex_threads:
+            args.extend(["-filter_complex_threads", "0"])
+        args.extend(["-fflags", "+discardcorrupt", "-err_detect", "ignore_err"])
+
+        is_trimmed = start_time is not None and start_time > 0
+        if is_trimmed:
+            args.extend(["-ss", str(start_time)])
+        args.extend(["-i", input_path])
+
+        # 추가 입력(-i palette_path 등)은 반드시 -t/-to 출력 옵션 앞에 배치한다.
+        # 그렇지 않으면 -t/-to가 뒤따르는 -i의 입력 옵션으로 해석된다.
+        if extra_inputs:
+            args.extend(extra_inputs)
+
+        if end_time is not None and end_time > 0:
+            if is_trimmed:
+                duration = end_time - start_time
+                if duration > 0:
+                    args.extend(["-t", str(duration)])
+            else:
+                args.extend(["-to", str(end_time)])
+        return args
+
+    @staticmethod
+    def _build_scale_filter(width: int, height: int) -> str:
+        if width > 0 and height > 0:
+            return f"scale={width}:{height}:force_original_aspect_ratio=decrease:flags=lanczos,"
+        if width > 0:
+            return f"scale={width}:-2:flags=lanczos,"
+        if height > 0:
+            return f"scale=-2:{height}:flags=lanczos,"
+        return ""
+
+    @staticmethod
+    def _build_palette_opts(colors: int, optimize: str) -> str:
+        palettegen_opts = f"max_colors={colors}"
+        if optimize != OPTIMIZE_NONE:
+            palettegen_opts += ":stats_mode=diff"
+        return palettegen_opts
+
+    @staticmethod
+    def _build_dither_opts(dither: str) -> str:
+        dither_clean = dither.lower()
+        if dither_clean not in ["sierra2_4a", "floyd_steinberg", "bayer", "none", "sierra2"]:
+            dither_clean = "sierra2_4a"
+        paletteuse_opts = f"dither={dither_clean}"
+        if dither_clean == "bayer":
+            paletteuse_opts += ":bayer_scale=4"
+        return paletteuse_opts
+
+    def build_palette_args(
+        self,
+        input_path: str,
+        palette_path: str,
+        start_time: Optional[float] = None,
+        end_time: Optional[float] = None,
+        fps: float = 15,
+        width: int = 640,
+        height: int = 360,
+        colors: int = 256,
+        optimize: str = OPTIMIZE_BALANCED,
+    ) -> list[str]:
+        """2패스 GIF 생성용 1패스(팔레트 생성) 인자."""
+        args = self._build_common_input_args(
+            input_path, start_time, end_time, filter_threads=True
+        )
+        scale_filter = self._build_scale_filter(width, height)
+        palettegen_opts = self._build_palette_opts(colors, optimize)
+        vf = f"fps={fps:.3f},{scale_filter}palettegen={palettegen_opts}"
+        args.extend(["-vf", vf, "-frames:v", "1", "-update", "1", palette_path])
+        return args
+
+    def build_gif_with_palette_args(
+        self,
+        input_path: str,
+        palette_path: str,
+        output_path: str,
+        start_time: Optional[float] = None,
+        end_time: Optional[float] = None,
+        fps: float = 15,
+        width: int = 640,
+        height: int = 360,
+        dither: str = "sierra2_4a",
+        loop: int = 0,
+    ) -> list[str]:
+        """2패스 GIF 생성용 2패스(팔레트 적용 GIF 출력) 인자."""
+        args = self._build_common_input_args(
+            input_path,
+            start_time,
+            end_time,
+            extra_inputs=["-i", palette_path],
+            filter_complex_threads=True,
+        )
+        scale_filter = self._build_scale_filter(width, height)
+        paletteuse_opts = self._build_dither_opts(dither)
+        filter_graph = (
+            f"[0:v] fps={fps:.3f},{scale_filter}format=rgba [v]; "
+            f"[v][1:v] paletteuse={paletteuse_opts}"
+        )
+        args.extend([
             "-filter_complex", filter_graph,
             "-loop", str(loop),
             output_path,
@@ -165,13 +290,12 @@ class GifProcessor:
         cancel_event: Optional[object] = None,
         progress_callback: Optional[Callable[[int], None]] = None,
     ) -> GifProcessingResult:
-        """GIF를 생성한다."""
+        """2패스(팔레트 생성 → 적용)로 고품질 GIF를 안정적으로 생성한다."""
         in_p = Path(input_path)
         if not in_p.exists():
             return GifProcessingResult(success=False, error=f"입력 파일을 찾을 수 없습니다: {input_path}")
 
         # 원본 fps를 조회해 요청 fps가 이를 넘지 않도록 한다.
-        # 원본보다 높은 fps GIF는 프레임이 불규칙 복제되어 버벅거린다.
         source_fps: Optional[float] = None
         try:
             info = self.extractor.get_info(str(in_p))
@@ -183,36 +307,72 @@ class GifProcessor:
 
         out_p = Path(output_path)
         out_p.parent.mkdir(parents=True, exist_ok=True)
-
-        args = self.build_ffmpeg_args(
-            input_path=str(in_p),
-            output_path=str(out_p),
-            start_time=start_time,
-            end_time=end_time,
-            fps=final_fps,
-            width=width,
-            height=height,
-            colors=colors,
-            dither=dither,
-            loop=loop,
-            optimize=optimize,
-        )
-        # 결과에 보고할 실제 적용 fps (GIF 지연/원본 보정 반영)
         actual_fps = final_fps
 
-        cmd = self.ffmpeg_manager.get_ffmpeg_command(args)
-
-        # 진행률 계산용 총 길이. 구간 지정이 없으면 ffprobe로 파일 길이를 조회한다.
         total_duration = compute_total_duration(
             str(in_p), start_time=start_time, end_time=end_time,
             ffmpeg_manager=self.ffmpeg_manager,
         )
 
+        # 임시 팔레트 파일은 출력 폴더와 같은 위치에 만들고 finally에서 삭제한다.
+        # -i 인자로 직접 전달하므로 Windows 경로 이스케이프 문제가 발생하지 않는다.
+        pal_fd, palette_path = tempfile.mkstemp(suffix="_palette.png", dir=str(out_p.parent))
+        os.close(pal_fd)
         try:
+            def _pal_progress(pct: int) -> None:
+                if progress_callback:
+                    progress_callback(min(45, int(pct * 0.45)))
+
+            def _gif_progress(pct: int) -> None:
+                if progress_callback:
+                    progress_callback(45 + int(pct * 0.54))
+
+            # 1패스: 팔레트 생성
+            pal_args = self.build_palette_args(
+                input_path=str(in_p),
+                palette_path=palette_path,
+                start_time=start_time,
+                end_time=end_time,
+                fps=final_fps,
+                width=width,
+                height=height,
+                colors=colors,
+                optimize=optimize,
+            )
+            pal_cmd = self.ffmpeg_manager.get_ffmpeg_command(pal_args)
             returncode, stderr = run_ffmpeg(
-                cmd,
+                pal_cmd,
                 cancel_event=cancel_event,
-                on_progress=progress_callback,
+                on_progress=_pal_progress,
+                total_duration=total_duration,
+            )
+            if cancel_event is not None and getattr(cancel_event, "is_set", lambda: False)():
+                out_p.unlink(missing_ok=True)
+                return GifProcessingResult(success=False, error="작업이 취소되었습니다.")
+            if returncode == CANCELLED_RETURN_CODE or returncode not in (0, None):
+                return GifProcessingResult(
+                    success=False,
+                    error=f"FFmpeg 팔레트 생성 실패 (코드 {returncode}): {stderr.strip()[-300:] if stderr else ''}",
+                )
+
+            # 2패스: 팔레트 적용 GIF 생성
+            gif_args = self.build_gif_with_palette_args(
+                input_path=str(in_p),
+                palette_path=palette_path,
+                output_path=str(out_p),
+                start_time=start_time,
+                end_time=end_time,
+                fps=final_fps,
+                width=width,
+                height=height,
+                dither=dither,
+                loop=loop,
+            )
+            gif_cmd = self.ffmpeg_manager.get_ffmpeg_command(gif_args)
+            returncode, stderr = run_ffmpeg(
+                gif_cmd,
+                cancel_event=cancel_event,
+                on_progress=_gif_progress,
                 total_duration=total_duration,
             )
 
@@ -244,6 +404,8 @@ class GifProcessor:
             return GifProcessingResult(success=False, error="출력 GIF 파일 생성 실패")
         except Exception as e:
             return GifProcessingResult(success=False, error=str(e))
+        finally:
+            Path(palette_path).unlink(missing_ok=True)
 
     @staticmethod
     def gifsicle_available() -> bool:
@@ -270,7 +432,7 @@ class GifProcessor:
                 f"--colors={max(2, min(256, colors))}",
                 str(src), "-o", tmp_name,
             ]
-            res = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+            res = subprocess.run(cmd, capture_output=True, timeout=300, **subprocess_text_kwargs())
             tmp_p = Path(tmp_name)
             if res.returncode == 0 and tmp_p.exists() and 0 < tmp_p.stat().st_size < src.stat().st_size:
                 os.replace(tmp_name, str(src))

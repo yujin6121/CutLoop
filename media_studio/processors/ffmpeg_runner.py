@@ -16,8 +16,25 @@ import math
 import os
 import re
 import subprocess
+import sys
 import threading
 from typing import Callable, Optional
+
+
+def subprocess_creation_flags() -> int:
+    """Windows GUI(.exe) 환경에서 FFmpeg 실행 시 콘솔 창 깜빡임/파이프 간섭을 방지한다."""
+    if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        return subprocess.CREATE_NO_WINDOW
+    return 0
+
+
+def subprocess_text_kwargs() -> dict:
+    """크로스플랫폼 text=True subprocess 호출용 공통 kwargs (Windows cp949 디코딩 오류 방지)."""
+    kwargs: dict = {"text": True, "encoding": "utf-8", "errors": "replace"}
+    flags = subprocess_creation_flags()
+    if flags:
+        kwargs["creationflags"] = flags
+    return kwargs
 
 _TIME_RE = re.compile(r"time=(\d+):(\d+):(\d+)\.(\d+)")
 _SEP_RE = re.compile(rb"[\r\n]")
@@ -88,15 +105,16 @@ def _emit_progress(
             pass
 
 
-def _drain_pipe(fd: int, on_line: Callable[[str], None]) -> None:
-    """파이프 fd를 끝까지 읽어 \r/\n 단위로 분리해 on_line에 전달한다.
+def _drain_pipe(stream, on_line: Callable[[str], None]) -> None:
+    """파이프 스트림을 끝까지 읽어 \r/\n 단위로 분리해 on_line에 전달한다.
 
     FFmpeg의 진행률 통계는 줄바꿈이 아니라 \r 로 이어지므로 둘 다 구분자로 쓴다.
+    Windows에서도 안전하도록 raw fd(os.read) 대신 unbuffered 파이프 read()를 사용한다.
     """
     buf = b""
     while True:
         try:
-            chunk = os.read(fd, 8192)
+            chunk = stream.read(8192)
         except (OSError, ValueError):
             break
         if not chunk:
@@ -132,14 +150,17 @@ def run_ffmpeg(
     if "-progress" not in cmd:
         cmd = [cmd[0], "-progress", "pipe:1", "-nostats", *cmd[1:]]
 
-    process = subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    popen_kwargs: dict = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "bufsize": 0,
+    }
+    flags = subprocess_creation_flags()
+    if flags:
+        popen_kwargs["creationflags"] = flags
+
+    process = subprocess.Popen(cmd, **popen_kwargs)
     assert process.stdout is not None and process.stderr is not None
-    out_fd = process.stdout.fileno()
-    err_fd = process.stderr.fileno()
 
     stderr_chunks: list[str] = []
     last_progress = [-1]
@@ -161,8 +182,8 @@ def run_ffmpeg(
             seconds = parse_progress_time(line)
             _emit_progress(on_progress, last_progress, seconds, total_duration)
 
-    out_reader = threading.Thread(target=_drain_pipe, args=(out_fd, _on_out_line), daemon=True)
-    err_reader = threading.Thread(target=_drain_pipe, args=(err_fd, _on_err_line), daemon=True)
+    out_reader = threading.Thread(target=_drain_pipe, args=(process.stdout, _on_out_line), daemon=True)
+    err_reader = threading.Thread(target=_drain_pipe, args=(process.stderr, _on_err_line), daemon=True)
     out_reader.start()
     err_reader.start()
 

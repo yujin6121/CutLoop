@@ -10,7 +10,11 @@ from typing import Callable, Optional
 import subprocess
 
 from media_studio.processors.ffmpeg_manager import FFmpegManager
-from media_studio.processors.ffmpeg_runner import compute_total_duration, run_ffmpeg
+from media_studio.processors.ffmpeg_runner import (
+    compute_total_duration,
+    run_ffmpeg,
+    subprocess_text_kwargs,
+)
 from media_studio.media_info.ffprobe import MediaInfoExtractor
 
 CANCELLED_RETURN_CODE = -255
@@ -69,6 +73,10 @@ class Mp4Processor:
     ) -> list[str]:
         """변환용 FFmpeg 명령어 인자를 구성한다."""
         args = ["-y"]
+        if not stream_copy:
+            # 전역 스레드 옵션은 -i 앞에 두어야 디코딩·필터·인코딩 모두 멀티코어를 사용하고
+            # 모든 FFmpeg 버전에서 오류 없이 동작한다.
+            args.extend(["-threads", "0", "-filter_threads", "0"])
 
         if start_time is not None and start_time > 0:
             args.extend(["-ss", str(start_time)])
@@ -91,7 +99,10 @@ class Mp4Processor:
         # Video Codec
         v_codec = video_codec.lower()
         if is_webm:
-            args.extend(["-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p"])
+            args.extend([
+                "-c:v", "libvpx-vp9", "-pix_fmt", "yuv420p",
+                "-row-mt", "1", "-tile-columns", "2",
+            ])
         elif "265" in v_codec or "hevc" in v_codec:
             args.extend(["-c:v", "libx265", "-tag:v", "hvc1"])
         else:
@@ -253,7 +264,7 @@ class Mp4Processor:
             url,
         ]
         try:
-            subprocess.run(cmd, capture_output=True, text=True, check=True)
+            subprocess.run(cmd, capture_output=True, check=True, **subprocess_text_kwargs())
             if output_path.exists():
                 try:
                     info = self.extractor.get_info(str(output_path))
@@ -288,7 +299,7 @@ class Mp4Processor:
             output_path,
         ])
         try:
-            subprocess.run(cmd, capture_output=True, text=True, check=True)
+            subprocess.run(cmd, capture_output=True, check=True, **subprocess_text_kwargs())
             if Path(output_path).exists():
                 return VideoProcessingResult(success=True, output_path=output_path)
             return VideoProcessingResult(success=False, error="출력 파일 생성 실패")
@@ -310,7 +321,7 @@ class Mp4Processor:
         args.extend(["-c", "copy", output_path])
         cmd = self.ffmpeg_manager.get_ffmpeg_command(args)
         try:
-            subprocess.run(cmd, capture_output=True, text=True, check=True)
+            subprocess.run(cmd, capture_output=True, check=True, **subprocess_text_kwargs())
             if Path(output_path).exists():
                 return VideoProcessingResult(success=True, output_path=output_path)
             return VideoProcessingResult(success=False, error="출력 파일 생성 실패")
@@ -326,7 +337,7 @@ class Mp4Processor:
             "-frames:v", "1", output_path,
         ])
         try:
-            subprocess.run(cmd, capture_output=True, text=True, check=True)
+            subprocess.run(cmd, capture_output=True, check=True, **subprocess_text_kwargs())
             if Path(output_path).exists():
                 return VideoProcessingResult(success=True, output_path=output_path)
             return VideoProcessingResult(success=False, error="출력 파일 생성 실패")

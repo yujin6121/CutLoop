@@ -101,12 +101,16 @@ class FFmpegManager:
     def _get_version(ffmpeg_path: str) -> tuple[int, ...]:
         """FFmpeg 버전을 추출한다."""
         try:
-            result = subprocess.run(
-                [ffmpeg_path, "-version"],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
+            kwargs: dict = {
+                "capture_output": True,
+                "text": True,
+                "encoding": "utf-8",
+                "errors": "replace",
+                "check": True,
+            }
+            if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+            result = subprocess.run([ffmpeg_path, "-version"], **kwargs)
             first_line = result.stdout.splitlines()[0] if result.stdout else ""
             parts = first_line.split()
             version_str = parts[2] if len(parts) >= 3 else ""
@@ -118,12 +122,16 @@ class FFmpegManager:
     def _get_probe_version(ffprobe_path: str) -> tuple[int, ...]:
         """FFprobe 버전을 추출한다."""
         try:
-            result = subprocess.run(
-                [ffprobe_path, "-version"],
-                capture_output=True,
-                text=True,
-                check=True,
-            )
+            kwargs: dict = {
+                "capture_output": True,
+                "text": True,
+                "encoding": "utf-8",
+                "errors": "replace",
+                "check": True,
+            }
+            if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+            result = subprocess.run([ffprobe_path, "-version"], **kwargs)
             first_line = result.stdout.splitlines()[0] if result.stdout else ""
             parts = first_line.split()
             version_str = parts[2] if len(parts) >= 3 else ""

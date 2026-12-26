@@ -88,6 +88,8 @@ def test_url_dialog_is_non_modal_and_queues(app, monkeypatch):
     class DummyDialog:
         def __init__(self, **kwargs): self.queue_requested = Mock(); self.download_completed = Mock(); self.finished = Mock(); self.shown = False
         def show(self): self.shown = True
+        def raise_(self): pass
+        def activateWindow(self): pass
     monkeypatch.setattr("media_studio.gui.main_window.UrlDownloadDialog", DummyDialog)
     window.open_url_download_dialog("https://example.test")
     dialog = window._open_dialogs[-1]

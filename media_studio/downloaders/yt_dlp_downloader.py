@@ -7,11 +7,13 @@
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Optional
+import os
 import shutil
 import subprocess
 import yt_dlp
 
 from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.processors.ffmpeg_runner import subprocess_text_kwargs
 from media_studio.media_info.ffprobe import MediaInfoExtractor
 
 
@@ -278,10 +280,9 @@ class YtDlpDownloader:
                                 "-c:a", "copy",
                                 str(temp_compat),
                             ])
-                            sub_res = subprocess.run(conv_cmd, capture_output=True, text=True)
+                            sub_res = subprocess.run(conv_cmd, capture_output=True, **subprocess_text_kwargs())
                             if sub_res.returncode == 0 and temp_compat.exists() and temp_compat.stat().st_size > 0:
-                                p.unlink(missing_ok=True)
-                                temp_compat.rename(p)
+                                os.replace(temp_compat, p)
                     except Exception:
                         pass
 
