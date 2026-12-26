@@ -40,21 +40,34 @@ def format_time(seconds: float) -> str:
     return f"{minutes:02d}:{secs:02d}"
 
 
-def _run_proxy_conversion(input_path: str, output_path: str, ffmpeg_path: str) -> bool:
-    """AV1 영상을 H.264 프록시로 변환한다 (워커 스레드 전용)."""
+def _run_proxy_conversion(
+    input_path: str,
+    output_path: str,
+    ffmpeg_path: str,
+    hw_encoder: Optional[str] = None,
+) -> bool:
+    """AV1 영상을 H.264 프록시로 변환한다 (워커 스레드 전용, GPU 우선·CPU 폴백)."""
     import subprocess
+    from media_studio.processors.mp4_processor import Mp4Processor
 
-    cmd = [
-        ffmpeg_path, "-y", "-i", input_path,
+    attempts: list[list[str]] = []
+    if hw_encoder:
+        hw_args = Mp4Processor._hw_encoder_args(hw_encoder, is_hevc=False, crf=22, use_crf=True)
+        attempts.append([ffmpeg_path, "-y", "-threads", "0", "-i", input_path, *hw_args, "-c:a", "copy", output_path])
+    attempts.append([
+        ffmpeg_path, "-y", "-threads", "0", "-i", input_path,
         "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-crf", "22",
         "-c:a", "copy",
         output_path,
-    ]
-    try:
-        res = subprocess.run(cmd, capture_output=True, timeout=600, **subprocess_text_kwargs())
-        return res.returncode == 0
-    except Exception:
-        return False
+    ])
+    for cmd in attempts:
+        try:
+            res = subprocess.run(cmd, capture_output=True, timeout=600, **subprocess_text_kwargs())
+            if res.returncode == 0:
+                return True
+        except Exception:
+            continue
+    return False
 
 
 class _ProxyConvertWorker(QThread):
@@ -62,14 +75,24 @@ class _ProxyConvertWorker(QThread):
 
     finished_conversion = Signal(str, bool)  # (proxy_path, success)
 
-    def __init__(self, input_path: str, proxy_path: str, ffmpeg_path: str, parent=None):
+    def __init__(
+        self,
+        input_path: str,
+        proxy_path: str,
+        ffmpeg_path: str,
+        hw_encoder: Optional[str] = None,
+        parent=None,
+    ):
         super().__init__(parent)
         self.input_path = input_path
         self.proxy_path = proxy_path
         self.ffmpeg_path = ffmpeg_path
+        self.hw_encoder = hw_encoder
 
     def run(self) -> None:
-        ok = _run_proxy_conversion(self.input_path, self.proxy_path, self.ffmpeg_path)
+        ok = _run_proxy_conversion(
+            self.input_path, self.proxy_path, self.ffmpeg_path, self.hw_encoder
+        )
         self.finished_conversion.emit(self.proxy_path, ok)
 
 
@@ -329,9 +352,10 @@ class PreviewPanel(QWidget):
         if proxy_file.exists() and proxy_file.stat().st_size > 0:
             return str(proxy_file)
 
-        # 백그라운드 변환 시작 (GUI 프리즈 없음)
+        # 백그라운드 변환 시작 (GUI 프리즈 없음, GPU 가속 자동 감지·CPU 폴백)
         ffmpeg_path = self.ffmpeg_manager.ffmpeg_path or "ffmpeg"
-        self._proxy_worker = _ProxyConvertWorker(str(p), str(proxy_file), ffmpeg_path)
+        hw_encoder = self.ffmpeg_manager.detect_hw_encoder("h264")
+        self._proxy_worker = _ProxyConvertWorker(str(p), str(proxy_file), ffmpeg_path, hw_encoder)
         self._proxy_worker.finished_conversion.connect(self._on_proxy_converted)
         self._proxy_worker.start()
 

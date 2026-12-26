@@ -273,16 +273,27 @@ class YtDlpDownloader:
                     try:
                         probe_info = self.extractor.get_info(str(p))
                         if probe_info.codec_name and probe_info.codec_name.lower() in ["av1", "av01"]:
+                            from media_studio.processors.mp4_processor import Mp4Processor
+
                             temp_compat = p.with_name(f"{p.stem}_compat.mp4")
-                            conv_cmd = self.ffmpeg_manager.get_ffmpeg_command([
-                                "-y", "-i", str(p),
+                            hw_enc = self.ffmpeg_manager.detect_hw_encoder("h264")
+                            attempts: list[list[str]] = []
+                            if hw_enc:
+                                hw_args = Mp4Processor._hw_encoder_args(hw_enc, is_hevc=False, crf=20, use_crf=True)
+                                attempts.append(["-y", "-threads", "0", "-i", str(p), *hw_args, "-c:a", "copy", str(temp_compat)])
+                            attempts.append([
+                                "-y", "-threads", "0", "-i", str(p),
                                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "fast", "-crf", "20",
                                 "-c:a", "copy",
                                 str(temp_compat),
                             ])
-                            sub_res = subprocess.run(conv_cmd, capture_output=True, **subprocess_text_kwargs())
-                            if sub_res.returncode == 0 and temp_compat.exists() and temp_compat.stat().st_size > 0:
-                                os.replace(temp_compat, p)
+                            for attempt in attempts:
+                                conv_cmd = self.ffmpeg_manager.get_ffmpeg_command(attempt)
+                                sub_res = subprocess.run(conv_cmd, capture_output=True, **subprocess_text_kwargs())
+                                if sub_res.returncode == 0 and temp_compat.exists() and temp_compat.stat().st_size > 0:
+                                    os.replace(temp_compat, p)
+                                    break
+                                temp_compat.unlink(missing_ok=True)
                     except Exception:
                         pass
 

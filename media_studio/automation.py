@@ -230,6 +230,7 @@ class AutomationService:
         stream_copy: bool = False,
         target_size_mb: Optional[float] = None,
         aspect_ratio: Optional[str] = None,
+        hardware_acceleration: Optional[str] = None,
     ) -> dict[str, Any]:
         """동영상을 변환하거나 구간을 자른다."""
         src = Path(input_path)
@@ -242,6 +243,11 @@ class AutomationService:
             ext = "." + str(self.settings_manager.get("default_video_format", "mp4")).lstrip(".")
             out = unique_path(ensure_dir(self.settings_manager.get_output_directory()) / f"{src.stem}{ext}", source=src)
 
+        hw_mode = (
+            hardware_acceleration
+            if hardware_acceleration is not None
+            else str(self.settings_manager.get("hardware_acceleration", "auto"))
+        )
         processor = Mp4Processor(ffmpeg_manager=self.ffmpeg_manager)
         res = processor.convert_video(
             input_path=str(src),
@@ -256,6 +262,7 @@ class AutomationService:
             stream_copy=stream_copy,
             target_size_mb=target_size_mb,
             aspect_ratio=aspect_ratio,
+            hardware_acceleration=hw_mode,
         )
         if res.success and res.output_path:
             self._record_history(src.stem, "video", res.output_path)

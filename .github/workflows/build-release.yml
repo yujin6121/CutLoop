@@ -37,6 +37,9 @@ jobs:
           VER="${VER#v}"
           python -c "from pathlib import Path; p = Path('media_studio/__init__.py'); p.write_text('\"\"\"CutLoop package.\"\"\"\n\n__version__ = \"' + '${VER}' + '\"\n', encoding='utf-8')"
 
+      - name: Syntax check
+        run: python -m compileall -q media_studio run.py
+
       - name: Build macOS DMG
         run: |
           chmod +x scripts/build_macos.sh
@@ -72,6 +75,9 @@ jobs:
 
           __version__ = "__VER__"
           '@ -replace '__VER__', $ver | Set-Content -Path 'media_studio/__init__.py' -Encoding UTF8
+
+      - name: Syntax check
+        run: python -m compileall -q media_studio run.py
 
       - name: Build Windows EXE
         shell: cmd

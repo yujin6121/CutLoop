@@ -674,7 +674,12 @@ class MainWindow(QMainWindow):
             elif task_type == "gif":
                 task = GifCreateTask(settings, ffmpeg_manager=self.ffmpeg_manager)
             else:
-                task = VideoConvertTask(settings, ffmpeg_manager=self.ffmpeg_manager)
+                video_settings = dict(settings)
+                video_settings.setdefault(
+                    "hardware_acceleration",
+                    str(self.settings_manager.get("hardware_acceleration", "auto")),
+                )
+                task = VideoConvertTask(video_settings, ffmpeg_manager=self.ffmpeg_manager)
             task_ids.append(
                 self._execute_task(
                     task,
