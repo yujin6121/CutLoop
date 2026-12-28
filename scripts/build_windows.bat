@@ -76,7 +76,7 @@ if exist "dist\CutLoop" rmdir /s /q "dist\CutLoop"
   run.py
 
 if errorlevel 1 (
-    echo [오류] 설치형(--onedir) 빌드에 실패했습니다.
+    echo [오류] 설치형 onedir 빌드에 실패했습니다.
     exit /b 1
 )
 
@@ -87,7 +87,7 @@ if not defined ISCC_BIN if exist "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" 
 if not defined ISCC_BIN if exist "C:\Program Files\Inno Setup 6\ISCC.exe" set "ISCC_BIN=C:\Program Files\Inno Setup 6\ISCC.exe"
 
 if not defined ISCC_BIN (
-    echo [오류] Inno Setup 6 (ISCC.exe)를 찾을 수 없습니다.
+    echo [오류] Inno Setup 6 ISCC.exe를 찾을 수 없습니다.
     exit /b 1
 )
 
