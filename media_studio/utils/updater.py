@@ -134,24 +134,47 @@ def is_allowed_download_url(url: str) -> bool:
     return host in ALLOWED_DOWNLOAD_HOSTS
 
 
+def is_windows_installed_app(exe_path: Optional[Path] = None) -> bool:
+    """Windows Inno Setup으로 설치된 버전인지(unins000.exe 존재 여부) 판별한다."""
+    if exe_path is None:
+        if not is_frozen_app():
+            return False
+        exe_path = Path(sys.executable)
+    return (Path(exe_path).resolve().parent / "unins000.exe").is_file()
+
+
 def select_release_asset(
     assets: list[dict],
     platform: Optional[str] = None,
+    prefer_installer: Optional[bool] = None,
 ) -> tuple[str, str, int, str]:
-    """현재 OS에 맞는 릴리스 파일(name, url, size)과 checksum_url을 고른다."""
+    """현재 OS(및 Windows 설치형/포터블 여부)에 맞는 릴리스 파일과 checksum_url을 고른다."""
     plat = platform or sys.platform
-    preferred_name = ""
+    preferred_names: tuple[str, ...] = ()
     fallback_ext = ""
     if plat == "win32":
-        preferred_name = "cutloop-windows.exe"
+        use_installer = is_windows_installed_app() if prefer_installer is None else prefer_installer
+        if use_installer:
+            preferred_names = (
+                "cutloop-windows-setup.exe",
+                "cutloop-windows-portable.exe",
+                "cutloop-windows.exe",
+            )
+        else:
+            preferred_names = (
+                "cutloop-windows-portable.exe",
+                "cutloop-windows.exe",
+                "cutloop-windows-setup.exe",
+            )
         fallback_ext = ".exe"
     elif plat == "darwin":
-        preferred_name = "cutloop-macos.dmg"
+        preferred_names = ("cutloop-macos.dmg",)
         fallback_ext = ".dmg"
 
     chosen_name = ""
     chosen_url = ""
     chosen_size = 0
+    chosen_rank = len(preferred_names) + 1
     checksum_url = ""
 
     for asset in assets or []:
@@ -166,10 +189,13 @@ def select_release_asset(
             continue
         if not url:
             continue
-        if preferred_name and low == preferred_name:
+        if low in preferred_names:
+            rank = preferred_names.index(low)
+            if rank < chosen_rank:
+                chosen_name, chosen_url, chosen_size, chosen_rank = name, url, size, rank
+        elif chosen_rank > len(preferred_names) and fallback_ext and low.endswith(fallback_ext):
             chosen_name, chosen_url, chosen_size = name, url, size
-        elif not chosen_url and fallback_ext and low.endswith(fallback_ext):
-            chosen_name, chosen_url, chosen_size = name, url, size
+            chosen_rank = len(preferred_names)
 
     return chosen_name, chosen_url, chosen_size, checksum_url
 
@@ -182,7 +208,7 @@ def default_update_download_dir(platform: Optional[str] = None) -> Path:
     """
     plat = platform or sys.platform
     if plat == "win32":
-        if is_frozen_app():
+        if is_frozen_app() and not is_windows_installed_app():
             exe_dir = Path(sys.executable).resolve().parent
             if os.access(exe_dir, os.W_OK):
                 return exe_dir
@@ -437,21 +463,30 @@ def apply_windows_update(
     new_exe: Path,
     target_exe: Optional[Path] = None,
 ) -> Path:
-    """Windows에서 외부 .bat 헬퍼를 띄워 앱 종료 후 EXE를 교체·재실행한다."""
+    """Windows 업데이트 적용: 설치형(Setup)은 인스톨러 실행, 포터블은 .bat로 교체·재실행."""
     if target_exe is None and not is_frozen_app():
         raise RuntimeError("개발 모드에서는 자동 EXE 교체를 실행하지 않습니다.")
-    target = Path(target_exe) if target_exe is not None else Path(sys.executable)
     new_path = Path(new_exe)
     if not new_path.is_file():
         raise FileNotFoundError(f"업데이트 파일을 찾을 수 없습니다: {new_path}")
 
+    popen_kwargs: dict = {}
+    if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
+        popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+
+    # Inno Setup 설치형 파일은 자체 업그레이드·앱 종료·재실행 지원
+    if "setup" in new_path.name.lower():
+        subprocess.Popen(
+            [str(new_path), "/SILENT", "/CLOSEAPPLICATIONS", "/RESTARTAPPLICATIONS"],
+            **popen_kwargs,
+        )
+        return new_path
+
+    target = Path(target_exe) if target_exe is not None else Path(sys.executable)
     bat_path = Path(tempfile.gettempdir()) / f"cutloop_update_{os.getpid()}.bat"
     script = build_windows_updater_script(new_path, target, os.getpid())
     bat_path.write_text(script, encoding="utf-8")
 
-    popen_kwargs: dict = {}
-    if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
-        popen_kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
     subprocess.Popen(["cmd", "/c", str(bat_path)], **popen_kwargs)
     return bat_path
 

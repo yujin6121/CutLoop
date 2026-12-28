@@ -295,13 +295,16 @@ class GifProcessor:
         if not in_p.exists():
             return GifProcessingResult(success=False, error=f"입력 파일을 찾을 수 없습니다: {input_path}")
 
-        # 원본 fps를 조회해 요청 fps가 이를 넘지 않도록 한다.
+        # 원본 fps와 길이를 한 번만 조회해 fps 보정 및 진행률 계산에 함께 재사용한다.
         source_fps: Optional[float] = None
+        source_duration: Optional[float] = None
         try:
             info = self.extractor.get_info(str(in_p))
             source_fps = info.fps if info.fps and info.fps > 0 else None
+            source_duration = float(info.duration) if info.duration and info.duration > 0 else None
         except Exception:
             source_fps = None
+            source_duration = None
 
         final_fps = snap_fps_to_gif(fps, max_fps=source_fps)
 
@@ -310,8 +313,11 @@ class GifProcessor:
         actual_fps = final_fps
 
         total_duration = compute_total_duration(
-            str(in_p), start_time=start_time, end_time=end_time,
+            str(in_p),
+            start_time=start_time,
+            end_time=end_time,
             ffmpeg_manager=self.ffmpeg_manager,
+            duration_hint=source_duration,
         )
 
         # 임시 팔레트 파일은 출력 폴더와 같은 위치에 만들고 finally에서 삭제한다.

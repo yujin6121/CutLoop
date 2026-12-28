@@ -44,6 +44,12 @@ jobs:
       - name: Syntax check
         run: python -m compileall -q media_studio run.py
 
+      - name: Cache FFmpeg (macOS)
+        uses: actions/cache@v4
+        with:
+          path: build/ffmpeg
+          key: ffmpeg-macos-${{ runner.arch }}-v1
+
       - name: Build macOS DMG
         run: |
           chmod +x scripts/build_macos.sh
@@ -83,19 +89,27 @@ jobs:
       - name: Syntax check
         run: python -m compileall -q media_studio run.py
 
-      - name: Build Windows EXE
+      - name: Cache FFmpeg (Windows)
+        uses: actions/cache@v4
+        with:
+          path: build/ffmpeg
+          key: ffmpeg-windows-${{ runner.arch }}-v1
+
+      - name: Build Windows Portable & Setup EXE
         shell: cmd
         run: scripts\build_windows.bat
 
-      - name: Rename artifact
-        shell: pwsh
-        run: Move-Item dist\CutLoop.exe dist\CutLoop-Windows.exe
-
-      - name: Upload Windows EXE artifact
+      - name: Upload Windows Portable artifact
         uses: actions/upload-artifact@v6
         with:
-          name: CutLoop-Windows
-          path: dist/CutLoop-Windows.exe
+          name: CutLoop-Windows-Portable
+          path: dist/CutLoop-Windows-Portable.exe
+
+      - name: Upload Windows Setup artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: CutLoop-Windows-Setup
+          path: dist/CutLoop-Windows-Setup.exe
 
   publish-release:
     needs: [build-macos, build-windows]

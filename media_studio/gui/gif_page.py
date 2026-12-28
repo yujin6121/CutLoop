@@ -40,7 +40,7 @@ from media_studio.processors.gif_processor import (
     OPTIMIZE_MAX,
     OPTIMIZE_NONE,
 )
-from media_studio.utils.path_utils import resolve_directory, unique_path
+from media_studio.utils.path_utils import open_path, resolve_directory, unique_path
 from media_studio.media_info.ffprobe import MediaInfo
 
 # 인라인 미리보기 카드의 미리보기 최대 높이 (px)
@@ -562,18 +562,7 @@ class GifPage(QWidget):
 
     def _open_path(self, folder: bool = False) -> None:
         """완료된 출력물(또는 그 폴더)을 OS 기본 앱으로 연다."""
-        if not self.last_output_path:
-            return
-        path = Path(self.last_output_path)
-        target = path.parent if folder else path
-        if not target.exists():
-            return
-        if sys.platform == "darwin":
-            subprocess.Popen(["open", str(target)])
-        elif os.name == "nt":
-            os.startfile(str(target))  # noqa: S606
-        else:
-            subprocess.Popen(["xdg-open", str(target)])
+        open_path(self.last_output_path, folder=folder)
 
     def _open_output_file(self) -> None:
         self._open_path()

@@ -35,7 +35,7 @@ from media_studio.gui.preview_panel import PreviewPanel, format_time
 from media_studio.gui.timeline_panel import TimelinePanel
 from media_studio.config.settings_manager import SettingsManager
 from media_studio.processors.ffmpeg_manager import FFmpegManager
-from media_studio.utils.path_utils import resolve_directory, unique_path
+from media_studio.utils.path_utils import open_path, resolve_directory, unique_path
 from media_studio.media_info.ffprobe import MediaInfo
 
 
@@ -278,16 +278,7 @@ class ImagePage(QWidget):
         self.open_folder_btn.setEnabled(exists)
 
     def _open_path(self, folder: bool = False) -> None:
-        if not self.last_output_path or not Path(self.last_output_path).exists():
-            return
-        path = Path(self.last_output_path)
-        target = path if path.is_dir() else (path.parent if folder else path)
-        if sys.platform == "darwin":
-            subprocess.Popen(["open", str(target)])
-        elif os.name == "nt":
-            os.startfile(str(target))
-        else:
-            subprocess.Popen(["xdg-open", str(target)])
+        open_path(self.last_output_path, folder=folder)
 
     def _open_output_file(self) -> None:
         self._open_path()

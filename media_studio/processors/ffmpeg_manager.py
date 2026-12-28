@@ -101,9 +101,20 @@ class FFmpegManager:
         candidates = (root / "ffmpeg" / f"{name}{suffix}", root / f"{name}{suffix}")
         return next((str(p) for p in candidates if p.is_file()), None)
 
-    @staticmethod
-    def _get_version(ffmpeg_path: str) -> tuple[int, ...]:
-        """FFmpeg 버전을 추출한다."""
+    _version_cache: dict[tuple[str, int], tuple[int, ...]] = {}
+
+    @classmethod
+    def _get_tool_version(cls, tool_path: str) -> tuple[int, ...]:
+        """FFmpeg/FFprobe 버전을 추출하고 (경로, mtime) 기준으로 캐싱한다."""
+        cache_key: Optional[tuple[str, int]] = None
+        try:
+            st = os.stat(tool_path)
+            cache_key = (os.path.abspath(tool_path), st.st_mtime_ns)
+            if cache_key in cls._version_cache:
+                return cls._version_cache[cache_key]
+        except OSError:
+            pass
+
         try:
             kwargs: dict = {
                 "capture_output": True,
@@ -114,34 +125,27 @@ class FFmpegManager:
             }
             if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
                 kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-            result = subprocess.run([ffmpeg_path, "-version"], **kwargs)
+            result = subprocess.run([tool_path, "-version"], **kwargs)
             first_line = result.stdout.splitlines()[0] if result.stdout else ""
             parts = first_line.split()
             version_str = parts[2] if len(parts) >= 3 else ""
-            return tuple(int(x) for x in version_str.split(".")[:2])
+            parsed = tuple(int(x) for x in version_str.split(".")[:2])
         except (subprocess.CalledProcessError, IndexError, ValueError, OSError):
-            return ()
+            parsed = ()
+
+        if cache_key is not None and parsed:
+            cls._version_cache[cache_key] = parsed
+        return parsed
+
+    @staticmethod
+    def _get_version(ffmpeg_path: str) -> tuple[int, ...]:
+        """FFmpeg 버전을 추출한다."""
+        return FFmpegManager._get_tool_version(ffmpeg_path)
 
     @staticmethod
     def _get_probe_version(ffprobe_path: str) -> tuple[int, ...]:
         """FFprobe 버전을 추출한다."""
-        try:
-            kwargs: dict = {
-                "capture_output": True,
-                "text": True,
-                "encoding": "utf-8",
-                "errors": "replace",
-                "check": True,
-            }
-            if sys.platform == "win32" and hasattr(subprocess, "CREATE_NO_WINDOW"):
-                kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
-            result = subprocess.run([ffprobe_path, "-version"], **kwargs)
-            first_line = result.stdout.splitlines()[0] if result.stdout else ""
-            parts = first_line.split()
-            version_str = parts[2] if len(parts) >= 3 else ""
-            return tuple(int(x) for x in version_str.split(".")[:2])
-        except (subprocess.CalledProcessError, IndexError, ValueError, OSError):
-            return ()
+        return FFmpegManager._get_tool_version(ffprobe_path)
 
     @staticmethod
     def hw_encoder_candidates(codec: str = "h264", platform: Optional[str] = None) -> tuple[str, ...]:

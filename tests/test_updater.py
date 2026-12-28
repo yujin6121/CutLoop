@@ -81,13 +81,27 @@ def test_versioned_download_filename() -> None:
 
 def test_select_release_asset_by_platform() -> None:
     assets = [
-        {"name": "CutLoop-Windows.exe", "browser_download_url": "https://github.com/a/CutLoop-Windows.exe", "size": 100},
+        {"name": "CutLoop-Windows-Setup.exe", "browser_download_url": "https://github.com/a/CutLoop-Windows-Setup.exe", "size": 150},
+        {"name": "CutLoop-Windows-Portable.exe", "browser_download_url": "https://github.com/a/CutLoop-Windows-Portable.exe", "size": 100},
         {"name": "CutLoop-macOS.dmg", "browser_download_url": "https://github.com/a/CutLoop-macOS.dmg", "size": 200},
         {"name": "sha256sums.txt", "browser_download_url": "https://github.com/a/sha256sums.txt", "size": 50},
     ]
-    name, url, size, csum = select_release_asset(assets, platform="win32")
-    assert (name, size) == ("CutLoop-Windows.exe", 100)
-    assert url.endswith(".exe") and csum.endswith("sha256sums.txt")
+    # Windows 포터블 기본 선택
+    name, url, size, csum = select_release_asset(assets, platform="win32", prefer_installer=False)
+    assert (name, size) == ("CutLoop-Windows-Portable.exe", 100)
+    assert url.endswith("Portable.exe") and csum.endswith("sha256sums.txt")
+
+    # Windows 설치형 선택
+    name, url, size, csum = select_release_asset(assets, platform="win32", prefer_installer=True)
+    assert (name, size) == ("CutLoop-Windows-Setup.exe", 150)
+    assert url.endswith("Setup.exe") and csum.endswith("sha256sums.txt")
+
+    # 구버전 단일 CutLoop-Windows.exe 호환
+    legacy_assets = [
+        {"name": "CutLoop-Windows.exe", "browser_download_url": "https://github.com/a/CutLoop-Windows.exe", "size": 90},
+    ]
+    name, _url, size, _csum = select_release_asset(legacy_assets, platform="win32", prefer_installer=False)
+    assert (name, size) == ("CutLoop-Windows.exe", 90)
 
     name, url, size, csum = select_release_asset(assets, platform="darwin")
     assert (name, size) == ("CutLoop-macOS.dmg", 200)
@@ -241,6 +255,18 @@ def test_download_update_missing_checksum_fails_when_url_given(tmp_path: Path) -
             )
     assert not dest.exists()
     assert not dest.with_name("missing_csum.exe.part").exists()
+
+
+def test_apply_windows_update_runs_setup_installer(tmp_path: Path) -> None:
+    setup_exe = tmp_path / "CutLoop-Windows-Setup.exe"
+    setup_exe.write_bytes(b"setup")
+    target_exe = tmp_path / "CutLoop.exe"
+    with patch("subprocess.Popen") as mock_popen:
+        returned = apply_windows_update(setup_exe, target_exe=target_exe)
+    assert returned == setup_exe
+    cmd = mock_popen.call_args.args[0]
+    assert cmd[0] == str(setup_exe)
+    assert "/SILENT" in cmd and "/CLOSEAPPLICATIONS" in cmd and "/RESTARTAPPLICATIONS" in cmd
 
 
 def test_windows_updater_script_and_dev_guard(tmp_path: Path) -> None:

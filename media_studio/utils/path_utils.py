@@ -2,6 +2,8 @@
 
 import os
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from typing import Optional, Union
 
@@ -92,3 +94,20 @@ def find_program(name: str, extra_paths: Optional[list[str]] = None) -> Optional
 def exe_ext() -> str:
     """현재 플랫폼의 실행 파일 확장자를 반환한다."""
     return ".exe" if os.name == "nt" else ""
+
+
+def open_path(path: Optional[Union[str, Path]], folder: bool = False) -> bool:
+    """파일 또는 폴더를 OS 기본 앱/파일 탐색기로 연다."""
+    if not path:
+        return False
+    p = Path(path)
+    target = p if (p.is_dir() or not folder) else p.parent
+    if not target.exists():
+        return False
+    if sys.platform == "darwin":
+        subprocess.Popen(["open", str(target)])
+    elif os.name == "nt":
+        os.startfile(str(target))  # noqa: S606
+    else:
+        subprocess.Popen(["xdg-open", str(target)])
+    return True

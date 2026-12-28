@@ -63,23 +63,29 @@ def compute_total_duration(
     start_time: Optional[float] = None,
     end_time: Optional[float] = None,
     ffmpeg_manager: Optional[object] = None,
+    duration_hint: Optional[float] = None,
 ) -> Optional[float]:
     """진행률 계산용 총 변환 길이(초)를 구한다.
 
-    - 종료 시각이 있으면 (end - start)가 총 길이.
+    - 종료 시각이 있으면 ffprobe를 호출하지 않고 (end - start)를 즉시 반환한다.
+    - duration_hint가 주어지면 ffprobe를 건너뛰고 재사용한다.
     - 아니면 ffprobe로 입력 파일 길이를 조회한 뒤 start만큼 뺀 값을 사용.
     - 조회 실패 시 None을 반환하며, 이 경우 진행률 파싱은 생략된다.
     """
-    try:
-        from media_studio.media_info.ffprobe import MediaInfoExtractor
-
-        info = MediaInfoExtractor(ffmpeg_manager).get_info(input_path)
-        duration = float(info.duration) if info.duration and info.duration > 0 else None
-    except Exception:
-        duration = None
-
     if end_time is not None and end_time > 0:
         return end_time - (start_time if (start_time or 0) > 0 else 0)
+
+    if duration_hint is not None and duration_hint > 0:
+        duration: Optional[float] = float(duration_hint)
+    else:
+        try:
+            from media_studio.media_info.ffprobe import MediaInfoExtractor
+
+            info = MediaInfoExtractor(ffmpeg_manager).get_info(input_path)
+            duration = float(info.duration) if info.duration and info.duration > 0 else None
+        except Exception:
+            duration = None
+
     if duration is None:
         return None
     if start_time is not None and start_time > 0:
