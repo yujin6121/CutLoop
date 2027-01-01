@@ -184,7 +184,11 @@ def test_set_completed_output_enables_buttons_and_shows_result_card(
     assert movie is not None
     assert movie.isValid() is True
     assert gif_page.gif_preview_label.movie() is movie
+    assert movie.state() == QMovie.MovieState.Paused
+    gif_page.show()
     assert movie.state() == QMovie.MovieState.Running
+    gif_page.hide()
+    assert movie.state() == QMovie.MovieState.Paused
 
     # 결과 카드가 폼 안에 들어있다 (objectName 시맨틱 스타일링 대상)
     assert gif_page.result_frame.objectName() == "gifResultFrame"

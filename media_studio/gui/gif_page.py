@@ -11,7 +11,6 @@ import sys
 
 from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import QHideEvent, QMovie, QShowEvent
-from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -405,9 +404,7 @@ class GifPage(QWidget):
         self.output_path_edit.setText(str(default_out))
 
     def hideEvent(self, event: QHideEvent) -> None:
-        self._resume_preview_on_show = (
-            self.preview_panel.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
-        )
+        self._resume_preview_on_show = self.preview_panel.is_playing()
         if self._resume_preview_on_show:
             self.preview_panel.pause()
         self._resume_gif_on_show = bool(
@@ -535,6 +532,9 @@ class GifPage(QWidget):
                 self.gif_preview_label.setMovie(movie)
                 self._gif_movie = movie
                 movie.start()
+                if not self.isVisible() and movie.state() == QMovie.MovieState.Running:
+                    movie.setPaused(True)
+                    self._resume_gif_on_show = True
             else:
                 self.gif_preview_label.setMovie(None)
                 self.gif_preview_label.setText("미리보기를 표시할 수 없습니다")

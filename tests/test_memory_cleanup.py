@@ -76,6 +76,9 @@ def test_hidden_media_page_pauses_and_resumes_preview(qapp, tmp_path):
             self.paused = 0
             self.played = 0
 
+        def is_playing(self):
+            return self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+
         def pause(self):
             self.paused += 1
             self.player.state = QMediaPlayer.PlaybackState.PausedState
@@ -132,3 +135,9 @@ def test_temp_manager_prunes_only_stale_items_from_its_directory(tmp_path):
     assert not stale.exists()
     assert recent.exists()
     manager.cleanup_all()
+
+
+@pytest.mark.parametrize("prefix", ["", ".", "..", "../outside", "/"])
+def test_stale_pruning_rejects_unsafe_directory_names(prefix):
+    with pytest.raises(ValueError):
+        TempFileManager(prefix=prefix)

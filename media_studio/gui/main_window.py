@@ -11,7 +11,7 @@ import time
 from typing import Optional
 import uuid
 
-from PySide6.QtCore import QEvent, QTimer, Qt
+from PySide6.QtCore import QEvent, QThread, QTimer, Qt
 from PySide6.QtGui import QDragEnterEvent, QDropEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -957,9 +957,7 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
                     done_text += f" ({', '.join(parts)})"
             page_widget.status_label.setText(done_text)
 
-        worker = self.active_workers.pop(task_id, None)
-        if worker is not None:
-            worker.deleteLater()
+        self._release_worker(task_id)
         self._task_meta.pop(task_id, None)
         if hasattr(self, "_retryable_downloads"):
             self._retryable_downloads.pop(task_id, None)
@@ -982,9 +980,7 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
         if hasattr(page_widget, "status_label"):
             page_widget.status_label.setText(f"✖ 실패: {error_msg[:120]}")
 
-        worker = self.active_workers.pop(task_id, None)
-        if worker is not None:
-            worker.deleteLater()
+        self._release_worker(task_id)
         self._task_meta.pop(task_id, None)
         self._notify_desktop("CutLoop 작업 실패", f"{name}: {error_msg[:80]}")
         self._dispatch_pending_tasks()
@@ -1005,11 +1001,16 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
         if hasattr(page_widget, "status_label"):
             page_widget.status_label.setText("작업이 취소되었습니다.")
 
-        worker = self.active_workers.pop(task_id, None)
-        if worker is not None:
-            worker.deleteLater()
+        self._release_worker(task_id)
         self._task_meta.pop(task_id, None)
         self._dispatch_pending_tasks()
+
+    def _release_worker(self, task_id: str) -> None:
+        worker = self.active_workers.pop(task_id, None)
+        if worker is not None:
+            # Result handlers run on the GUI thread. Wait for run()'s finally block.
+            worker.wait()
+            worker.deleteLater()
 
     def closeEvent(self, event) -> None:
         self._pending_tasks.clear()
@@ -1022,8 +1023,14 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
         for worker in list(self.active_workers.values()):
             worker.cancel()
         for worker in list(self.active_workers.values()):
-            if worker.isRunning():
-                worker.wait(5000)
+            if worker.isRunning() and not worker.wait(5000):
+                event.ignore()
+                return
+        # A result signal can arrive before QThread.run() returns.
+        if any(thread.isRunning() for thread in self.findChildren(QThread)):
+            self.statusBar().showMessage("백그라운드 작업이 끝난 후 다시 종료해 주세요.")
+            event.ignore()
+            return
         super().closeEvent(event)
 
     def _start_video_task(self, settings: dict) -> None:

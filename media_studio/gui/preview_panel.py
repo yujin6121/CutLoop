@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.processors.ffmpeg_manager import FFmpegManager, ffmpeg_env_for_tool
 from media_studio.processors.ffmpeg_runner import subprocess_text_kwargs
 from media_studio.temp_files.temp_file_manager import TempFileManager
 from media_studio.media_info.ffprobe import MediaInfo, MediaInfoExtractor
@@ -62,7 +62,7 @@ def _run_proxy_conversion(
     ])
     for cmd in attempts:
         try:
-            res = subprocess.run(cmd, capture_output=True, timeout=600, **subprocess_text_kwargs())
+            res = subprocess.run(cmd, capture_output=True, timeout=600, env=ffmpeg_env_for_tool(ffmpeg_path), **subprocess_text_kwargs())
             if res.returncode == 0:
                 return True
         except Exception:
@@ -387,7 +387,8 @@ class PreviewPanel(QWidget):
         # 백그라운드 변환 시작 (GUI 프리즈 없음, GPU 가속 자동 감지·CPU 폴백)
         ffmpeg_path = self.ffmpeg_manager.ffmpeg_path or "ffmpeg"
         hw_encoder = self.ffmpeg_manager.detect_hw_encoder("h264")
-        self._proxy_worker = _ProxyConvertWorker(str(p), str(proxy_file), ffmpeg_path, hw_encoder)
+        self._proxy_worker = _ProxyConvertWorker(str(p), str(proxy_file), ffmpeg_path, hw_encoder, self)
+        self._proxy_worker.finished.connect(self._proxy_worker.deleteLater)
         self._proxy_worker.finished_conversion.connect(self._on_proxy_converted)
         self._proxy_worker.start()
 
@@ -395,8 +396,6 @@ class PreviewPanel(QWidget):
 
     def _on_proxy_converted(self, proxy_path: str, success: bool) -> None:
         worker = self.sender()
-        if isinstance(worker, _ProxyConvertWorker):
-            worker.deleteLater()
         if self._proxy_worker is worker:
             self._proxy_worker = None
         if not success:
@@ -451,6 +450,12 @@ class PreviewPanel(QWidget):
         """재생."""
         if self.current_file_path:
             self.player.play()
+
+    def is_playing(self) -> bool:
+        return (
+            self._player is not None
+            and self._player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        )
 
     def pause(self) -> None:
         """일시정지."""

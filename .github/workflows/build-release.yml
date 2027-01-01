@@ -20,6 +20,8 @@ on:
       ffmpeg_variant:
         description: "FFmpeg 빌드 변형 (shared: ffmpeg/ffprobe가 DLL/dylib 공유, static: 기존 정적 빌드. macOS는 shared 소스(FFMPEG_SHARED_SRC)가 없으면 정적으로 자동 폴백)"
         required: false
+        type: choice
+        options: [shared, static]
         default: "shared"
 
 jobs:
@@ -51,8 +53,10 @@ jobs:
       - name: Cache FFmpeg (macOS)
         uses: actions/cache@v4
         with:
-          path: build/ffmpeg
-          key: ffmpeg-macos-${{ runner.arch }}-${{ inputs.ffmpeg_variant || 'static' }}-v1
+          path: |
+            build/ffmpeg
+            build/ffmpeg-static
+          key: ffmpeg-macos-${{ runner.arch }}-${{ inputs.ffmpeg_variant || 'static' }}-v2
 
       - name: Build macOS DMG
         env:
@@ -99,8 +103,10 @@ jobs:
       - name: Cache FFmpeg (Windows)
         uses: actions/cache@v4
         with:
-          path: build/ffmpeg
-          key: ffmpeg-windows-${{ runner.arch }}-${{ inputs.ffmpeg_variant || 'static' }}-v1
+          path: |
+            build/ffmpeg-static
+            build/ffmpeg-shared
+          key: ffmpeg-windows-${{ runner.arch }}-${{ inputs.ffmpeg_variant || 'static' }}-v2
 
       - name: Build Windows Portable & Setup EXE
         shell: cmd

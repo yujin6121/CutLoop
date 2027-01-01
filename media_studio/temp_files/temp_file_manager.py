@@ -21,7 +21,11 @@ class TempFileManager:
     """
 
     def __init__(self, prefix: str = "cutloop_") -> None:
+        if not prefix or prefix in (".", "..") or Path(prefix).name != prefix:
+            raise ValueError("Expected a single temporary directory name")
         self._temp_dir = Path(tempfile.gettempdir()) / prefix
+        if self._temp_dir.is_symlink():
+            raise ValueError("Temporary directory cannot be a symlink")
         self._temp_dir.mkdir(parents=True, exist_ok=True)
         self._created_files: list[Path] = []
         atexit.register(self._cleanup_paths, self._created_files)

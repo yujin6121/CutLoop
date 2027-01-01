@@ -63,4 +63,6 @@ def test_close_and_worker_delete(app):
     assert not w._pending_tasks
     worker2=Mock(); w.active_workers={"id":worker2}; w._task_meta={}
     w._on_task_cancelled("id","n",w.video_page)
+    assert "id" not in w.active_workers
+    worker2.wait.assert_called_once()
     worker2.deleteLater.assert_called_once()

@@ -58,7 +58,9 @@ def test_main_window_defers_non_home_pages(qapp):
         assert window.stack.currentIndex() == 2
 
         # 다른 페이지로 이동해도 이미 만든 페이지만 재사용된다.
+        window.show()
         window.navigate_to_page("settings")
+        assert window.video_page.preview_panel._player is None
         assert set(window._pages.keys()) == {"home", "video", "settings"}
         video_page = window.video_page
         window.navigate_to_page("video")

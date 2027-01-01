@@ -37,7 +37,7 @@ import sys
 from pathlib import Path
 
 # 시스템 라이브러리 접두사: 복사/수정하지 않는다.
-_SYSTEM_DEP_PREFIXES = ("/System/", "/usr/lib/", "@executable_path", "@dyld")
+_SYSTEM_DEP_PREFIXES = ("/System/", "/usr/lib/")
 
 _TOOL_NAMES = ("ffmpeg", "ffprobe")
 _MACHO_SUFFIXES = (".dylib", ".so")
@@ -63,14 +63,11 @@ def find_tool(source_dir: Path, name: str) -> Path | None:
 
 def otool_deps(path: Path) -> list[str]:
     """otool -L 의존성 install name 목록(자기 자신의 id 제외)."""
-    try:
-        result = run_cmd(["otool", "-L", str(path)])
-    except (OSError, subprocess.CalledProcessError):
-        return []
+    result = run_cmd(["otool", "-L", str(path)])
     deps: list[str] = []
     for line in result.stdout.splitlines()[1:]:
         name = line.strip().split(" (")[0].strip()
-        if name:
+        if name and not name.endswith(":") and Path(name).name != path.name:
             deps.append(name)
     return deps
 
@@ -125,13 +122,13 @@ def stage_shared(source_dir: Path, dest_dir: Path) -> int:
         print(f"[오류] 소스에서 실행 파일을 찾지 못했습니다: {', '.join(missing)}")
         return 2
 
-    if not all(has_dynamic_ffmpeg_deps(p) for p in tools.values()):
+    if not any(has_dynamic_ffmpeg_deps(p) for p in tools.values()):
         # 정적 빌드 폴백: 기존 파이프라인과 동일하게 바이너리만 복사.
         print("[안내] 정적 빌드로 보입니다. 바이너리만 복사합니다(공유 라이브러리 staging 생략).")
         return stage_static(tools, dest_dir)
 
     index = build_source_lib_index(source_dir)
-    in_place = source_dir.resolve() == dest_dir.resolve()
+    changes: dict[tuple[Path, str], str] = {}
 
     # 1) 복사 대상 수집: 실행 파일 + (시스템이 아닌) dylib 의존성 전체.
     to_copy: dict[Path, str] = {p.resolve(): p.name for p in tools.values()}
@@ -146,26 +143,23 @@ def stage_shared(source_dir: Path, dest_dir: Path) -> int:
         for dep in otool_deps(current):
             if is_system_dep(dep):
                 continue
-            resolved = resolve_dep(dep, source_dir, index)
+            resolved = resolve_dep(dep, current.parent, index)
             if resolved is None:
                 print(f"[오류] 의존성을 해석하지 못했습니다: {dep} ({current.name}에서 참조)")
                 return 2
             if resolved.resolve() not in to_copy:
                 to_copy[resolved.resolve()] = resolved.name
                 queue.append(resolved)
+            changes[real, dep] = to_copy[resolved.resolve()]
 
-    # 2) 복사. 새 소스에서 staging할 때는 이전 staging 찌꺼기를 남기지 않도록
-    # dest를 먼저 비운다. 재정리 모드(dest == src)에서는 지우면 안 된다.
-    if not in_place:
-        if dest_dir.exists():
-            for p in sorted(dest_dir.iterdir()):
-                if p.is_file():
-                    p.unlink()
-                else:
-                    shutil.rmtree(p)
+    # Only touch the dependency closure, even for an existing destination.
+    if len(set(to_copy.values())) != len(to_copy):
+        raise ValueError("Conflicting library names in flat FFmpeg staging directory")
     dest_dir.mkdir(parents=True, exist_ok=True)
     for real, filename in to_copy.items():
         target = dest_dir / filename
+        if target.is_symlink():
+            raise ValueError(f"Refusing to modify symlink: {target}")
         if real == target.resolve():
             continue  # 재정리 모드: 이미 제자리에 있다.
         shutil.copy2(real, target)
@@ -173,26 +167,19 @@ def stage_shared(source_dir: Path, dest_dir: Path) -> int:
     # 3) install name 정리: 모든 dylib id와 참조를 @loader_path/<이름>으로.
     # dylib 자기 자신의 id(LC_ID_DYLIB)는 -change가 아니라 -id로 다룬다.
     dest_tools = {name: dest_dir / tools[name].name for name in _TOOL_NAMES}
-    staged = sorted(dest_dir.iterdir())
-    for p in staged:
-        for dep in otool_deps(p):
-            if is_system_dep(dep) or Path(dep).name == p.name:
-                continue
-            target_name = Path(dep).name
-            if (dest_dir / target_name).is_file():
-                run_cmd([
-                    "install_name_tool", "-change", dep, f"@loader_path/{target_name}", str(p),
-                ])
+    staged = [dest_dir / name for name in to_copy.values()]
+    for (real, dep), target_name in changes.items():
+        run_cmd([
+            "install_name_tool", "-change", dep, f"@loader_path/{target_name}",
+            str(dest_dir / to_copy[real]),
+        ])
     for p in staged:
         if p.suffix in _MACHO_SUFFIXES:
             run_cmd(["install_name_tool", "-id", f"@loader_path/{p.name}", str(p)])
 
     # 4) ad-hoc 재서명(수정된 Mach-O는 서명이 무효화되므로).
     for p in staged:
-        try:
-            run_cmd(["codesign", "--force", "--sign", "-", str(p)])
-        except (OSError, subprocess.CalledProcessError) as exc:
-            print(f"[경고] 재서명 실패({p.name}): {exc}")
+        run_cmd(["codesign", "--force", "--sign", "-", str(p)])
 
     for p in dest_tools.values():
         p.chmod(0o755)
@@ -206,6 +193,8 @@ def stage_static(tools: dict[str, Path], dest_dir: Path) -> int:
     dest_dir.mkdir(parents=True, exist_ok=True)
     for name, path in tools.items():
         target = dest_dir / name
+        if target.is_symlink():
+            raise ValueError(f"Refusing to modify symlink: {target}")
         if path.resolve() != target.resolve():
             shutil.copy2(path, target)
         target.chmod(0o755)

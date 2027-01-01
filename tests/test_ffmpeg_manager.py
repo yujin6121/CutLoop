@@ -335,3 +335,9 @@ def test_run_ffmpeg_keeps_default_env_for_static(monkeypatch, tmp_path):
     returncode, _stderr = run_ffmpeg([str(tool), "-version"])
     assert returncode == 0
     assert captured["env"] is None
+
+
+def test_path_lookup_does_not_inject_working_directory(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "libavcodec.61.dylib").touch()
+    assert ffmpeg_env_for_tool("ffmpeg", platform="darwin") is None

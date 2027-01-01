@@ -47,19 +47,22 @@ class TaskQueue:
     def start(self) -> None:
         """큐를 순차적으로 실행한다."""
         with self._lock:
+            if self._running:
+                return
             self._running = True
         try:
             while True:
                 with self._lock:
-                    self._current = self._queue.pop(0) if self._queue else None
-                    current = self._current
-                if current is None:
-                    break
+                    if not self._queue:
+                        self._running = False
+                        return
+                    self._current = self._queue.pop(0)
                 self._run_current()
-        finally:
+        except BaseException:
             with self._lock:
                 self._current = None
                 self._running = False
+            raise
 
     def _run_current(self) -> None:
         """현재 실행 중인 작업을 실행한다."""

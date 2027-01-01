@@ -21,7 +21,7 @@ FFMPEG_VARIANT="${CUTLOOP_FFMPEG_VARIANT:-static}"
 # FFmpeg 공유 라이브러리(shared) 빌드 staging (선택 사항)
 # CUTLOOP_FFMPEG_VARIANT=shared 로 두면 scripts/stage_ffmpeg_shared.py가
 # FFMPEG_SHARED_SRC(공유 빌드 디렉터리: ffmpeg/ffprobe + dylib)의 내용을
-# FFMPEG_DIR에 평면으로 staging하고 dylib install name을 @loader_path 기준으로
+# 임시 디렉터리에 평면으로 staging하고 dylib install name을 @loader_path 기준으로
 # 고쳐 준다. 두 실행 파일이 같은 dylib을 공유하므로 코덱 라이브러리가
 # 이중으로 들어가지 않는다.
 # - FFMPEG_SHARED_SRC가 없으면 이미 stage된 FFMPEG_DIR 내용을 재정리한다.
@@ -30,9 +30,18 @@ FFMPEG_VARIANT="${CUTLOOP_FFMPEG_VARIANT:-static}"
 # ---------------------------------------------------------------------------
 if [ "$FFMPEG_VARIANT" = "shared" ]; then
   echo "[안내] 공유 라이브러리 빌드 staging을 시도합니다..."
-  if ! "$PYTHON_BIN" scripts/stage_ffmpeg_shared.py \
-      --dest "$FFMPEG_DIR" ${FFMPEG_SHARED_SRC:+--src "$FFMPEG_SHARED_SRC"}; then
+  STAGE_DIR="$(mktemp -d)"
+  trap 'rm -rf "$STAGE_DIR"' EXIT
+  if "$PYTHON_BIN" scripts/stage_ffmpeg_shared.py \
+      --dest "$STAGE_DIR" --src "${FFMPEG_SHARED_SRC:-$FFMPEG_DIR}" &&
+      "$STAGE_DIR/ffmpeg" -version >/dev/null &&
+      "$STAGE_DIR/ffprobe" -version >/dev/null; then
+    FFMPEG_DIR="$STAGE_DIR"
+  else
     echo "[경고] 공유 라이브러리 staging에 실패했습니다. 정적 빌드 내려받기로 대체합니다."
+    rm -rf "$STAGE_DIR"
+    trap - EXIT
+    FFMPEG_DIR="build/ffmpeg-static"
   fi
 fi
 

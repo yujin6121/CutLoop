@@ -11,7 +11,6 @@ from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QHideEvent, QShowEvent
-from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -369,9 +368,7 @@ class ImagePage(QWidget):
             self.output_path_edit.setText(str(default_out))
 
     def hideEvent(self, event: QHideEvent) -> None:
-        self._resume_preview_on_show = (
-            self.preview_panel.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
-        )
+        self._resume_preview_on_show = self.preview_panel.is_playing()
         if self._resume_preview_on_show:
             self.preview_panel.pause()
         super().hideEvent(event)

@@ -104,7 +104,7 @@ def _shared_lib_dirs_for_tool(tool_path: Optional[str]) -> tuple[str, ...]:
     - 번들 밖의 시스템/사용자 지정 FFmpeg 중 라이브러리가 바이너리 옆에
       있지 않은 경우는 빈 값을 반환한다. 시스템 빌드는 자체 해상도를 믿는다.
     """
-    if not tool_path:
+    if not tool_path or not Path(tool_path).is_absolute():
         return ()
     try:
         bin_dir = Path(tool_path).resolve().parent
