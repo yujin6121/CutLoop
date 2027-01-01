@@ -62,8 +62,11 @@ class AutoUpdateMixin:
         if latest and latest == skipped:
             return
         self.statusBar().showMessage(f"새 버전(v{latest})을 사용할 수 있습니다.", 10000)
-        if hasattr(self, "settings_page"):
-            self.settings_page._on_update_check_finished(result)
+        # settings_page는 지연 생성 페이지이므로, 이미 생성된 경우에만 갱신한다.
+        get_page = getattr(self, "_get_loaded_page", None)
+        settings_page = get_page("settings") if callable(get_page) else None
+        if settings_page is not None:
+            settings_page._on_update_check_finished(result)
         box, go_btn, skip_btn = self._build_update_dialog(result)
         box.exec()
         clicked = box.clickedButton()

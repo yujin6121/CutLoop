@@ -76,6 +76,19 @@ from media_studio.gui.main_window_mixins import AutoUpdateMixin, ClipboardWatche
 class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
     """CutLoop 통합 메인 윈도우."""
 
+    # 사이드바/스택 페이지 순서. home만 시작 시 즉시 생성하고 나머지는 지연 생성한다.
+    _PAGE_ORDER = (
+        "home",
+        "download",
+        "video",
+        "audio",
+        "gif",
+        "image",
+        "queue",
+        "history",
+        "settings",
+    )
+
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.setWindowTitle("CutLoop")
@@ -189,48 +202,25 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
         main_layout.addWidget(self.sidebar)
 
         # 2. 메인 스택 위젯
+        # home 페이지만 즉시 생성하고 나머지 페이지는 첫 접근/네비게이션 시
+        # _ensure_page()로 생성한다. 스택 인덱스 유지를 위해 경량 플레이스홀더를 둔다.
         self.stack = QStackedWidget()
-        self.home_page = HomePage()
-        self.download_page = DownloadPage()
-        self.video_page = VideoPage(
-            settings_manager=self.settings_manager,
-            ffmpeg_manager=self.ffmpeg_manager,
-        )
-        self.audio_page = AudioPage(
-            settings_manager=self.settings_manager,
-            ffmpeg_manager=self.ffmpeg_manager,
-        )
-        self.gif_page = GifPage(
-            settings_manager=self.settings_manager,
-            ffmpeg_manager=self.ffmpeg_manager,
-        )
-        self.image_page = ImagePage(
-            settings_manager=self.settings_manager,
-            ffmpeg_manager=self.ffmpeg_manager,
-        )
-        self.queue_page = QueuePage()
-        self.history_page = HistoryPage()
-        self.settings_page = SettingsPage(
-            settings_manager=self.settings_manager,
-            ffmpeg_manager=self.ffmpeg_manager,
-        )
+        self._pages: dict[str, QWidget] = {}
+        self._placeholders: dict[str, QWidget] = {}
+        self._pending_history_entries: list[dict] = []
 
-        self.pages = [
-            self.home_page,
-            self.download_page,
-            self.video_page,
-            self.audio_page,
-            self.gif_page,
-            self.image_page,
-            self.queue_page,
-            self.history_page,
-            self.settings_page,
-        ]
+        self.home_page = self._create_page("home")
+        self._pages["home"] = self.home_page
+        make_responsive(self.home_page)
+        self.stack.addWidget(self.home_page)
 
-        for page in self.pages:
-            # 콤보박스가 긴 항목 텍스트로 창 최소 폭을 강제하지 않도록 보정
-            make_responsive(page)
-            self.stack.addWidget(page)
+        for key in self._PAGE_ORDER[1:]:
+            placeholder = QWidget()
+            placeholder.setObjectName(f"pagePlaceholder_{key}")
+            self._placeholders[key] = placeholder
+            self.stack.addWidget(placeholder)
+
+        self.pages = [self.stack.widget(i) for i in range(self.stack.count())]
 
         # 클립보드 URL 자동 감지 상태
         self._clipboard_url: str = ""
@@ -273,6 +263,132 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
 
         self._wire_signals()
         self._init_clipboard_watcher()
+
+    # ------------------------------------------------------------------
+    # Lazy page loading
+    # ------------------------------------------------------------------
+    def __getattr__(self, name: str):
+        """``<key>_page`` 속성 접근 시 해당 페이지를 지연 생성해 반환한다.
+
+        ``window.video_page`` 같은 기존 속성 접근 코드가 그대로 동작하도록
+        하위 호환을 제공한다. 페이지가 아직 생성되지 않았으면 이때 생성된다.
+        """
+        if name.endswith("_page") and "_pages" in self.__dict__:
+            key = name[: -len("_page")]
+            if key in self._PAGE_ORDER:
+                return self._ensure_page(key)
+        raise AttributeError(f"{type(self).__name__!r} object has no attribute {name!r}")
+
+    def _create_page(self, key: str) -> QWidget:
+        """페이지 키에 해당하는 실제 페이지 위젯을 생성한다."""
+        if key == "home":
+            return HomePage()
+        if key == "download":
+            return DownloadPage()
+        if key == "video":
+            return VideoPage(
+                settings_manager=self.settings_manager,
+                ffmpeg_manager=self.ffmpeg_manager,
+            )
+        if key == "audio":
+            return AudioPage(
+                settings_manager=self.settings_manager,
+                ffmpeg_manager=self.ffmpeg_manager,
+            )
+        if key == "gif":
+            return GifPage(
+                settings_manager=self.settings_manager,
+                ffmpeg_manager=self.ffmpeg_manager,
+            )
+        if key == "image":
+            return ImagePage(
+                settings_manager=self.settings_manager,
+                ffmpeg_manager=self.ffmpeg_manager,
+            )
+        if key == "queue":
+            return QueuePage()
+        if key == "history":
+            return HistoryPage()
+        if key == "settings":
+            return SettingsPage(
+                settings_manager=self.settings_manager,
+                ffmpeg_manager=self.ffmpeg_manager,
+            )
+        raise KeyError(f"알 수 없는 페이지 키: {key}")
+
+    def _ensure_page(self, key: str) -> QWidget:
+        """페이지를 (아직 없다면) 생성하고 스택의 플레이스홀더를 교체한다."""
+        page = self._pages.get(key)
+        if page is not None:
+            return page
+
+        page = self._create_page(key)
+        # 콤보박스가 긴 항목 텍스트로 창 최소 폭을 강제하지 않도록 보정
+        make_responsive(page)
+
+        idx = self._PAGE_ORDER.index(key)
+        placeholder = self._placeholders.pop(key, None)
+        if placeholder is not None and self.stack.indexOf(placeholder) == idx:
+            self.stack.removeWidget(placeholder)
+            placeholder.deleteLater()
+            self.stack.insertWidget(idx, page)
+            self.pages[idx] = page
+        else:
+            self.stack.insertWidget(idx, page)
+            self.pages.insert(idx, page)
+
+        self._pages[key] = page
+        self._wire_page_signals(key, page)
+
+        if key == "history":
+            pending = self._pending_history_entries
+            self._pending_history_entries = []
+            for kwargs in pending:
+                page.add_history_entry(**kwargs)
+
+        return page
+
+    def _get_loaded_page(self, key: str) -> Optional[QWidget]:
+        """이미 생성된 페이지만 반환한다 (없으면 None, 생성하지 않음)."""
+        return self._pages.get(key)
+
+    def _wire_page_signals(self, key: str, page: QWidget) -> None:
+        """개별 페이지의 시그널을 연결한다 (페이지 생성 시 1회 호출)."""
+        if key == "home":
+            page.navigate_requested.connect(self.navigate_to_page)
+            page.local_file_opened.connect(self.load_local_media)
+            page.local_files_opened.connect(self.open_batch_convert_dialog)
+            page.batch_requested.connect(self.open_batch_convert_dialog)
+        elif key == "download":
+            page.platform_url_submitted.connect(self._handle_platform_url_submitted)
+            page.batch_urls_submitted.connect(self._enqueue_batch_downloads)
+            page.settings_requested.connect(lambda: self.navigate_to_page("settings"))
+        elif key == "settings":
+            page.settings_updated.connect(self._on_settings_updated)
+        elif key == "video":
+            page.convert_requested.connect(self._start_video_task)
+        elif key == "audio":
+            page.convert_requested.connect(self._start_audio_task)
+        elif key == "gif":
+            page.convert_requested.connect(self._start_gif_task)
+        elif key == "image":
+            page.capture_requested.connect(self._start_image_task)
+        elif key == "history":
+            page.clear_all_requested.connect(self.history_manager.clear)
+            page.remove_entry_requested.connect(self.history_manager.remove)
+        elif key == "queue":
+            page.cancel_task_requested.connect(self._cancel_task)
+            page.cancel_all_requested.connect(self._cancel_all_tasks)
+            page.retry_task_requested.connect(self._retry_task)
+            page.retry_all_failed_requested.connect(self._retry_all_failed_tasks)
+
+    def _add_history_entry_ui(self, **kwargs) -> None:
+        """히스토리 페이지가 없으면 항목을 보관해 두고, 생성 시 함께 반영한다."""
+        page = self._pages.get("history")
+        if page is not None:
+            page.add_history_entry(**kwargs)
+        else:
+            self._pending_history_entries.append(kwargs)
 
     def _refresh_nav_icons(self, theme: str) -> None:
         is_light = str(theme).lower() == "light"
@@ -322,30 +438,9 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
         super().changeEvent(event)
 
     def _wire_signals(self) -> None:
-        self.home_page.navigate_requested.connect(self.navigate_to_page)
-        self.download_page.platform_url_submitted.connect(self._handle_platform_url_submitted)
-        self.download_page.batch_urls_submitted.connect(self._enqueue_batch_downloads)
-        self.download_page.settings_requested.connect(lambda: self.navigate_to_page("settings"))
-        self.home_page.local_file_opened.connect(self.load_local_media)
-        self.home_page.local_files_opened.connect(self.open_batch_convert_dialog)
-        self.home_page.batch_requested.connect(self.open_batch_convert_dialog)
-
-        self.settings_page.settings_updated.connect(self._on_settings_updated)
-
-        # Worker tasks
-        self.video_page.convert_requested.connect(self._start_video_task)
-        self.audio_page.convert_requested.connect(self._start_audio_task)
-        self.gif_page.convert_requested.connect(self._start_gif_task)
-        self.image_page.capture_requested.connect(self._start_image_task)
-
-        self.history_page.clear_all_requested.connect(self.history_manager.clear)
-        self.history_page.remove_entry_requested.connect(self.history_manager.remove)
-
-        # Queue cancellation & retry
-        self.queue_page.cancel_task_requested.connect(self._cancel_task)
-        self.queue_page.cancel_all_requested.connect(self._cancel_all_tasks)
-        self.queue_page.retry_task_requested.connect(self._retry_task)
-        self.queue_page.retry_all_failed_requested.connect(self._retry_all_failed_tasks)
+        # home 페이지는 시작 시 생성되므로 여기서 연결하고,
+        # 나머지 페이지는 _ensure_page() 시 _wire_page_signals()로 연결된다.
+        self._wire_page_signals("home", self.home_page)
 
     def _apply_initial_theme(self) -> None:
         theme = self.settings_manager.get("theme", "dark")
@@ -359,7 +454,12 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
 
         merged = self.settings_manager.get_all()
         merged.update(settings or {})
-        for page in (self.video_page, self.audio_page, self.gif_page, self.image_page):
+        # 아직 생성되지 않은 페이지는 생성 시점에 최신 설정을 읽으므로
+        # 이미 생성된 페이지만 갱신한다.
+        for key in ("video", "audio", "gif", "image"):
+            page = self._pages.get(key)
+            if page is None:
+                continue
             apply = getattr(page, "apply_settings", None)
             if callable(apply):
                 apply(merged)
@@ -370,7 +470,7 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
     def _load_saved_history(self) -> None:
         for item in self.history_manager.get_all():
             size_mb = f"{item.file_size_bytes / (1024 * 1024):.2f} MB" if item.file_size_bytes > 0 else "-"
-            self.history_page.add_history_entry(
+            self._add_history_entry_ui(
                 date_str=item.timestamp,
                 title=item.title,
                 task_type=item.task_type,
@@ -381,22 +481,14 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
             )
 
     def _on_nav_button_clicked(self, index: int) -> None:
+        if 0 <= index < len(self._PAGE_ORDER):
+            self._ensure_page(self._PAGE_ORDER[index])
         self.stack.setCurrentIndex(index)
 
     def navigate_to_page(self, page_id: str) -> None:
-        page_map = {
-            "home": 0,
-            "download": 1,
-            "video": 2,
-            "audio": 3,
-            "gif": 4,
-            "image": 5,
-            "queue": 6,
-            "history": 7,
-            "settings": 8,
-        }
-        if page_id in page_map:
-            idx = page_map[page_id]
+        if page_id in self._PAGE_ORDER:
+            idx = self._PAGE_ORDER.index(page_id)
+            self._ensure_page(page_id)
             self.stack.setCurrentIndex(idx)
             btn = self.nav_group.button(idx)
             if btn:
@@ -646,7 +738,7 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
             status="success",
         )
         size_mb = f"{file_size / (1024 * 1024):.2f} MB" if file_size > 0 else "-"
-        self.history_page.add_history_entry(
+        self._add_history_entry_ui(
             date_str=item.timestamp,
             title=item.title,
             task_type=item.task_type,
@@ -665,25 +757,16 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
     def load_local_media(self, file_path: str, target_page: Optional[str] = None) -> None:
         if not target_page:
             current_widget = self.stack.currentWidget()
-            if current_widget is self.audio_page:
-                target_page = "audio"
-            elif current_widget is self.gif_page:
-                target_page = "gif"
-            elif current_widget is self.image_page:
-                target_page = "image"
-            else:
-                target_page = "video"
+            target_page = "video"
+            for key in ("audio", "gif", "image"):
+                if current_widget is self._pages.get(key):
+                    target_page = key
+                    break
 
         self.navigate_to_page(target_page)
 
-        if target_page == "video":
-            self.video_page.load_media(file_path)
-        elif target_page == "audio":
-            self.audio_page.load_media(file_path)
-        elif target_page == "gif":
-            self.gif_page.load_media(file_path)
-        elif target_page == "image":
-            self.image_page.load_media(file_path)
+        if target_page in ("video", "audio", "gif", "image"):
+            self._ensure_page(target_page).load_media(file_path)
 
     # Task Execution Management
     def _effective_max_concurrent(self) -> int:
@@ -844,7 +927,7 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
             status="success",
         )
         size_mb = f"{file_size / (1024 * 1024):.2f} MB" if file_size > 0 else "-"
-        self.history_page.add_history_entry(
+        self._add_history_entry_ui(
             date_str=item.timestamp,
             title=item.title,
             task_type=item.task_type,
@@ -933,8 +1016,9 @@ class MainWindow(AutoUpdateMixin, ClipboardWatcherMixin, QMainWindow):
         auto_thread = getattr(self, "_auto_update_thread", None)
         if auto_thread is not None and auto_thread.isRunning():
             auto_thread.wait(1500)
-        if hasattr(self, "settings_page") and hasattr(self.settings_page, "shutdown_update_threads"):
-            self.settings_page.shutdown_update_threads()
+        settings_page = self.__dict__.get("_pages", {}).get("settings")
+        if settings_page is not None and hasattr(settings_page, "shutdown_update_threads"):
+            settings_page.shutdown_update_threads()
         for worker in list(self.active_workers.values()):
             worker.cancel()
         for worker in list(self.active_workers.values()):

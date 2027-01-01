@@ -10,11 +10,28 @@ from typing import Any, Callable, Optional
 import os
 import shutil
 import subprocess
-import yt_dlp
 
 from media_studio.processors.ffmpeg_manager import FFmpegManager
 from media_studio.processors.ffmpeg_runner import subprocess_text_kwargs
 from media_studio.media_info.ffprobe import MediaInfoExtractor
+
+
+def _get_yt_dlp():
+    """yt-dlp를 실제 다운로드/정보 조회가 필요할 때만 지연 임포트한다.
+
+    최상위 ``import yt_dlp``는 앱 시작 시 약 200ms를 차지하므로
+    모듈 임포트 시점이 아닌 사용 시점에 로드한다.
+    """
+    import yt_dlp
+
+    return yt_dlp
+
+
+def __getattr__(name: str):
+    # 하위 호환: ``yt_dlp_downloader.yt_dlp`` 경로(patch 대상 등)를 그대로 지원한다.
+    if name == "yt_dlp":
+        return _get_yt_dlp()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 @dataclass
@@ -89,7 +106,7 @@ class YtDlpDownloader:
             "no_playlist": True,
         }
 
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        with _get_yt_dlp().YoutubeDL(ydl_opts) as ydl:
             try:
                 data = ydl.extract_info(url_clean, download=False)
             except Exception as e:
@@ -138,7 +155,7 @@ class YtDlpDownloader:
             "no_playlist": False,
         }
 
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+        with _get_yt_dlp().YoutubeDL(ydl_opts) as ydl:
             try:
                 data = ydl.extract_info(url_clean, download=False)
             except Exception as e:
@@ -258,7 +275,7 @@ class YtDlpDownloader:
             })
 
         try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            with _get_yt_dlp().YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=True)
                 filename = ydl.prepare_filename(info)
                 p = Path(filename)
@@ -365,7 +382,7 @@ class YtDlpDownloader:
         }
 
         try:
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+            with _get_yt_dlp().YoutubeDL(ydl_opts) as ydl:
                 info = ydl.extract_info(url, download=True)
                 filename = ydl.prepare_filename(info)
                 p = Path(filename).with_suffix(f".{clean_fmt}")

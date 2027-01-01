@@ -125,19 +125,52 @@ class PreviewPanel(QWidget):
         self._loop_end: Optional[float] = None
         self._is_loop_preview = False
 
-        self._init_player()
+        # QMediaPlayer/QAudioOutput는 무거운 멀티미디어 리소스이므로
+        # 첫 미디어 로드(또는 명시적 player/audio_output 접근)까지 지연 생성한다.
+        self._player: Optional[QMediaPlayer] = None
+        self._audio_output: Optional[QAudioOutput] = None
+        self._player_ready = False
+
         self._init_ui()
         self.proxy_ready.connect(self._on_proxy_ready)
 
-    def _init_player(self) -> None:
-        self.player = QMediaPlayer(self)
-        self.audio_output = QAudioOutput(self)
-        self.player.setAudioOutput(self.audio_output)
-        self.audio_output.setVolume(0.8)
+    @property
+    def player(self) -> QMediaPlayer:
+        """QMediaPlayer (첫 접근/미디어 로드 시 지연 생성)."""
+        self._ensure_player()
+        return self._player  # type: ignore[return-value]
 
-        self.player.positionChanged.connect(self._on_player_position_changed)
-        self.player.durationChanged.connect(self._on_player_duration_changed)
-        self.player.playbackStateChanged.connect(self._on_playback_state_changed)
+    @property
+    def audio_output(self) -> QAudioOutput:
+        """QAudioOutput (첫 접근/미디어 로드 시 지연 생성)."""
+        self._ensure_player()
+        return self._audio_output  # type: ignore[return-value]
+
+    def _ensure_player(self) -> None:
+        """QMediaPlayer/QAudioOutput를 최초 1회만 생성하고 시그널을 연결한다."""
+        if self._player_ready:
+            return
+
+        self._player = QMediaPlayer(self)
+        self._audio_output = QAudioOutput(self)
+        self._player.setAudioOutput(self._audio_output)
+
+        # 슬라이더/음소거 상태가 먼저 변경됐을 수 있으므로 현재 UI 상태를 반영한다.
+        volume_slider = getattr(self, "volume_slider", None)
+        volume = volume_slider.value() if volume_slider is not None else 80
+        self._audio_output.setVolume(volume / 100.0)
+        mute_btn = getattr(self, "mute_btn", None)
+        if mute_btn is not None and mute_btn.isChecked():
+            self._audio_output.setMuted(True)
+
+        self._player.positionChanged.connect(self._on_player_position_changed)
+        self._player.durationChanged.connect(self._on_player_duration_changed)
+        self._player.playbackStateChanged.connect(self._on_playback_state_changed)
+
+        video_widget = getattr(self, "video_widget", None)
+        if video_widget is not None:
+            self._player.setVideoOutput(video_widget)
+        self._player_ready = True
 
     def _init_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -151,7 +184,6 @@ class PreviewPanel(QWidget):
         video_layout.setContentsMargins(0, 0, 0, 0)
 
         self.video_widget = QVideoWidget()
-        self.player.setVideoOutput(self.video_widget)
         video_layout.addWidget(self.video_widget)
 
         # 비디오 플레이 전 안내 라벨
@@ -422,28 +454,36 @@ class PreviewPanel(QWidget):
 
     def pause(self) -> None:
         """일시정지."""
-        self.player.pause()
+        if self._player is not None:
+            self._player.pause()
 
     def stop(self) -> None:
         """정지 후 처음으로 이동."""
-        self.player.stop()
+        if self._player is not None:
+            self._player.stop()
         self._is_loop_preview = False
         self.play_btn.setText("재생")
 
     def seek_seconds(self, seconds: float) -> None:
         """초 단위로 재생 위치를 이동한다."""
+        if self._player is None:
+            return
         ms = int(seconds * 1000)
-        self.player.setPosition(ms)
+        self._player.setPosition(ms)
 
     def get_current_position_seconds(self) -> float:
         """현재 재생 위치를 초 단위로 반환한다."""
-        return self.player.position() / 1000.0
+        if self._player is None:
+            return 0.0
+        return self._player.position() / 1000.0
 
     def get_duration_seconds(self) -> float:
         """전체 미디어 길이를 초 단위로 반환한다."""
         if self.current_media_info and self.current_media_info.duration:
             return self.current_media_info.duration
-        return self.player.duration() / 1000.0
+        if self._player is None:
+            return 0.0
+        return self._player.duration() / 1000.0
 
     def play_range(self, start_sec: float, end_sec: float, loop: bool = False) -> None:
         """특정 구간을 재생한다."""
@@ -491,24 +531,30 @@ class PreviewPanel(QWidget):
         self._is_slider_down = True
 
     def _on_slider_moved(self, value: int) -> None:
-        duration_ms = self.player.duration()
+        duration_ms = self._player.duration() if self._player is not None else 0
         if duration_ms > 0:
             target_ms = int((value / 1000.0) * duration_ms)
             self.time_label_current.setText(format_time(target_ms / 1000.0))
 
     def _on_slider_released(self) -> None:
         self._is_slider_down = False
-        duration_ms = self.player.duration()
+        if self._player is None:
+            return
+        duration_ms = self._player.duration()
         if duration_ms > 0:
             target_ms = int((self.seek_slider.value() / 1000.0) * duration_ms)
-            self.player.setPosition(target_ms)
+            self._player.setPosition(target_ms)
 
     def _on_volume_changed(self, value: int) -> None:
-        self.audio_output.setVolume(value / 100.0)
+        if self._audio_output is None:
+            # 플레이어 생성 전 변경은 _ensure_player()에서 슬라이더 값으로 반영된다.
+            return
+        self._audio_output.setVolume(value / 100.0)
         if value > 0 and self.mute_btn.isChecked():
             self.mute_btn.setChecked(False)
-            self.audio_output.setMuted(False)
+            self._audio_output.setMuted(False)
 
     def _toggle_mute(self, checked: bool) -> None:
-        self.audio_output.setMuted(checked)
+        if self._audio_output is not None:
+            self._audio_output.setMuted(checked)
         self.mute_btn.setText("음소거 해제" if checked else "음소거")

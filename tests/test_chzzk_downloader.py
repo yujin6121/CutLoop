@@ -136,7 +136,8 @@ def test_download_page_and_home_quick_nav(qapp):
     home = HomePage()
     assert len(home._card_buttons) == 8
     window = MainWindow()
-    assert window.stack.widget(1) is window.download_page
+    # download_page는 지연 생성 페이지: 속성 접근이 페이지를 만든 뒤 스택과 비교한다.
+    assert window.download_page is window.stack.widget(1)
     for page in (window.video_page, window.audio_page, window.gif_page, window.image_page):
         assert not hasattr(page, "url_btn")
         assert not hasattr(page, "chzzk_btn")
