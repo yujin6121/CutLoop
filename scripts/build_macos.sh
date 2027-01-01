@@ -33,15 +33,12 @@ if [ ! -x "$FFMPEG_DIR/ffmpeg" ] || [ ! -x "$FFMPEG_DIR/ffprobe" ]; then
 fi
 
 echo "[1/2] CutLoop.app 빌드 중..."
+export FFMPEG_DIR
+export CUTLOOP_BUILD_MODE="${CUTLOOP_BUILD_MODE:-installer}"
 "$PYTHON_BIN" -m PyInstaller \
   --noconfirm \
   --clean \
-  --windowed \
-  --name "CutLoop" \
-  --add-data "media_studio/assets:media_studio/assets" \
-  --add-binary "$FFMPEG_DIR/ffmpeg:ffmpeg" \
-  --add-binary "$FFMPEG_DIR/ffprobe:ffmpeg" \
-  run.py
+  cutloop.spec
 
 echo "[2/2] CutLoop-macOS.dmg 생성 중..."
 DMG_STAGING="build/dmg_staging"
@@ -55,6 +52,7 @@ hdiutil create \
   -srcfolder "$DMG_STAGING" \
   -ov \
   -format UDZO \
+  -imagekey zlib-level=9 \
   "dist/CutLoop-macOS.dmg"
 
 rm -rf "$DMG_STAGING"

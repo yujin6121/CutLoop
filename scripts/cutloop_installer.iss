@@ -17,7 +17,9 @@ PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
 OutputDir=..\dist
 OutputBaseFilename=CutLoop-Windows-Setup
-Compression=lzma2
+; LZMA2 + 64MB 사전으로 Qt/FFmpeg 바이너리까지 한 덩어리로 압축한다.
+; SolidCompression=yes 로 파일 간 중복 문자열/코드 조각도 함께 압축된다.
+Compression=lzma2/ultra64
 SolidCompression=yes
 WizardStyle=modern
 ArchitecturesAllowed=x64compatible
