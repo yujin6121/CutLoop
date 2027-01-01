@@ -54,25 +54,12 @@ if [ ! -x "$FFMPEG_DIR/ffmpeg" ] || [ ! -x "$FFMPEG_DIR/ffprobe" ]; then
 fi
 
 echo "[1/2] CutLoop.app 빌드 중..."
-# 공유 라이브러리 빌드면 staging된 dylib도 ffmpeg/ffprobe와 같은 번들 폴더
-# (ffmpeg/)에 넣는다. 정적 빌드면 *.dylib가 없어 루프가 건너뛴다.
-ADD_BINARY_ARGS=(
-  --add-binary "$FFMPEG_DIR/ffmpeg:ffmpeg"
-  --add-binary "$FFMPEG_DIR/ffprobe:ffmpeg"
-)
-for dylib in "$FFMPEG_DIR"/*.dylib; do
-  [ -e "$dylib" ] || continue
-  ADD_BINARY_ARGS+=( --add-binary "$dylib:ffmpeg" )
-done
-
+export FFMPEG_DIR
+export CUTLOOP_BUILD_MODE="${CUTLOOP_BUILD_MODE:-installer}"
 "$PYTHON_BIN" -m PyInstaller \
   --noconfirm \
   --clean \
-  --windowed \
-  --name "CutLoop" \
-  --add-data "media_studio/assets:media_studio/assets" \
-  "${ADD_BINARY_ARGS[@]}" \
-  run.py
+  cutloop.spec
 
 echo "[2/2] CutLoop-macOS.dmg 생성 중..."
 DMG_STAGING="build/dmg_staging"
@@ -86,6 +73,7 @@ hdiutil create \
   -srcfolder "$DMG_STAGING" \
   -ov \
   -format UDZO \
+  -imagekey zlib-level=9 \
   "dist/CutLoop-macOS.dmg"
 
 rm -rf "$DMG_STAGING"

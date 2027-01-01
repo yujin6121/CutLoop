@@ -59,10 +59,7 @@ echo [경고] 공유 라이브러리 빌드 내려받기에 실패했습니다. 
 goto :ffmpeg_static_download
 
 :ffmpeg_ready
-rem staging 폴더에 공유 라이브러리 DLL이 있으면(공유 빌드) 번들에 함께 추가한다.
-rem PyInstaller가 와일드카드를 직접 확장하므로 cmd에서 루프가 필요 없다.
-set "FFMPEG_DLL_ARGS="
-if exist "%FFMPEG_DIR%\avcodec*.dll" set "FFMPEG_DLL_ARGS=--add-binary "%FFMPEG_DIR%\*.dll;ffmpeg""
+rem cutloop.spec collects ffmpeg/ffprobe and any staged shared DLLs from FFMPEG_DIR.
 set "BUILD_MODE=%~1"
 if "%BUILD_MODE%"=="" set "BUILD_MODE=all"
 
@@ -73,17 +70,11 @@ if /i "%BUILD_MODE%"=="installer" goto :build_installer
 
 echo [1/3] CutLoop-Windows-Portable.exe (--onefile) 빌드 중...
 if exist "dist\CutLoop-Windows-Portable.exe" del /f /q "dist\CutLoop-Windows-Portable.exe"
+set "CUTLOOP_BUILD_MODE=portable"
 "%PYTHON_BIN%" -m PyInstaller ^
   --noconfirm ^
   --workpath "build\portable" ^
-  --windowed ^
-  --onefile ^
-  --name "CutLoop" ^
-  --add-data "media_studio\assets;media_studio\assets" ^
-  --add-binary "%FFMPEG_DIR%\ffmpeg.exe;ffmpeg" ^
-  --add-binary "%FFMPEG_DIR%\ffprobe.exe;ffmpeg" ^
-  %FFMPEG_DLL_ARGS% ^
-  run.py
+  cutloop.spec
 
 if errorlevel 1 (
     echo [오류] 포터블 빌드에 실패했습니다.
@@ -101,17 +92,11 @@ if /i "%BUILD_MODE%"=="portable" goto :done
 :build_installer
 echo [2/3] CutLoop 설치형 폴더(--onedir) 빌드 중...
 if exist "dist\CutLoop" rmdir /s /q "dist\CutLoop"
+set "CUTLOOP_BUILD_MODE=installer"
 "%PYTHON_BIN%" -m PyInstaller ^
   --noconfirm ^
   --workpath "build\installer" ^
-  --windowed ^
-  --onedir ^
-  --name "CutLoop" ^
-  --add-data "media_studio\assets;media_studio\assets" ^
-  --add-binary "%FFMPEG_DIR%\ffmpeg.exe;ffmpeg" ^
-  --add-binary "%FFMPEG_DIR%\ffprobe.exe;ffmpeg" ^
-  %FFMPEG_DLL_ARGS% ^
-  run.py
+  cutloop.spec
 
 if errorlevel 1 (
     echo [오류] 설치형 onedir 빌드에 실패했습니다.

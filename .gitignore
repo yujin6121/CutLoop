@@ -6,6 +6,7 @@ __pycache__/
 dist/
 build/
 *.spec
+!cutloop.spec
 *.egg
 
 # 가상환경 및 데이터
