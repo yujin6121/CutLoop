@@ -20,6 +20,8 @@ import sys
 import threading
 from typing import Callable, Optional
 
+from media_studio.processors.ffmpeg_manager import ffmpeg_env_for_tool
+
 
 def subprocess_creation_flags() -> int:
     """Windows GUI(.exe) 환경에서 FFmpeg 실행 시 콘솔 창 깜빡임/파이프 간섭을 방지한다."""
@@ -164,6 +166,13 @@ def run_ffmpeg(
     flags = subprocess_creation_flags()
     if flags:
         popen_kwargs["creationflags"] = flags
+
+    # 공유 라이브러리(shared) 빌드의 ffmpeg가 자기 DLL/dylib을 찾도록
+    # 필요한 경우에만 자식 프로세스 환경을 조정한다(정적/시스템 빌드는
+    # None → 기본 환경 상속, 기존 동작 유지).
+    tool_env = ffmpeg_env_for_tool(cmd[0])
+    if tool_env is not None:
+        popen_kwargs["env"] = tool_env
 
     process = subprocess.Popen(cmd, **popen_kwargs)
     assert process.stdout is not None and process.stderr is not None

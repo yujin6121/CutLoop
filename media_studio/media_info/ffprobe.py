@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Optional, Union
 
 MediaPath = Union[str, Path]
-from media_studio.processors.ffmpeg_manager import FFmpegManager
+from media_studio.processors.ffmpeg_manager import FFmpegManager, ffmpeg_env_for_tool
 from media_studio.processors.ffmpeg_runner import subprocess_text_kwargs
 
 
@@ -90,7 +90,14 @@ class MediaInfoExtractor:
              "-of", "json", path]
         )
         try:
-            result = subprocess.run(cmd, capture_output=True, check=True, **subprocess_text_kwargs())
+            # env=None이면 기본 환경 상속(정적/시스템 빌드, 기존 동작 유지).
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                check=True,
+                env=ffmpeg_env_for_tool(cmd[0]),
+                **subprocess_text_kwargs(),
+            )
         except subprocess.CalledProcessError as e:
             raise MediaInfoError(f"FFprobe 실행 실패: {e.stderr}") from e
 
