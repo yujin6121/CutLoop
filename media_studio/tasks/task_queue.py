@@ -48,18 +48,23 @@ class TaskQueue:
         """큐를 순차적으로 실행한다."""
         with self._lock:
             self._running = True
-            self._current = self._queue.pop(0) if self._queue else None
-
-        while self._current is not None:
-            self._run_current()
+        try:
+            while True:
+                with self._lock:
+                    self._current = self._queue.pop(0) if self._queue else None
+                    current = self._current
+                if current is None:
+                    break
+                self._run_current()
+        finally:
             with self._lock:
-                self._current = self._queue.pop(0) if self._queue else None
-
-        self._running = False
+                self._current = None
+                self._running = False
 
     def _run_current(self) -> None:
         """현재 실행 중인 작업을 실행한다."""
-        current = self._current
+        with self._lock:
+            current = self._current
         if current is None:
             return
 
@@ -68,7 +73,9 @@ class TaskQueue:
         except Exception as e:
             self._handle_error(current, e)
         finally:
-            self._current = None
+            with self._lock:
+                if self._current is current:
+                    self._current = None
 
     def _handle_error(self, task: Task, error: Exception) -> None:
         """오류를 처리한다."""
@@ -80,9 +87,11 @@ class TaskQueue:
 
     def cancel(self) -> None:
         """현재 실행 중인 작업을 취소하고 대기열을 비운다."""
-        if self._current is not None:
-            self._current.cancel()
-        self._queue.clear()
+        with self._lock:
+            current = self._current
+            self._queue.clear()
+        if current is not None:
+            current.cancel()
 
     @property
     def is_running(self) -> bool:

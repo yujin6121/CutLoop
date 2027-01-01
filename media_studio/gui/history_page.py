@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QMouseEvent
+from PySide6.QtGui import QDesktopServices, QMouseEvent, QShowEvent
 from PySide6.QtWidgets import (
     QButtonGroup,
     QFrame,
@@ -30,6 +30,7 @@ _TYPE_LABELS: dict[str, str] = {
     "gif": "GIF",
     "image": "이미지",
 }
+_HISTORY_PAGE_SIZE = 100
 
 
 def format_task_type(task_type: str) -> str:
@@ -158,6 +159,9 @@ class HistoryPage(QWidget):
         self._entries: list[_HistoryRow] = []
         self._cards: list[_HistoryCard] = []
         self._selected_type: str = "all"
+        self._visible_limit = _HISTORY_PAGE_SIZE
+        self._matching_count = 0
+        self._needs_render = False
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -196,7 +200,7 @@ class HistoryPage(QWidget):
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText("제목이나 파일 이름으로 검색...")
         self.search_edit.setClearButtonEnabled(True)
-        self.search_edit.textChanged.connect(self._render_cards)
+        self.search_edit.textChanged.connect(self._on_filter_changed)
         layout.addWidget(self.search_edit)
 
         # 종류별 필터 필 버튼
@@ -243,6 +247,10 @@ class HistoryPage(QWidget):
         self.scroll_area.setWidget(self.cards_container)
         layout.addWidget(self.scroll_area, stretch=1)
 
+        self.load_more_btn = QPushButton("더 보기")
+        self.load_more_btn.clicked.connect(self._load_more)
+        layout.addWidget(self.load_more_btn)
+
         # 빈 상태 안내 박스
         self.empty_frame = QFrame()
         self.empty_frame.setObjectName("historyEmptyFrame")
@@ -269,6 +277,15 @@ class HistoryPage(QWidget):
         btn = self.filter_buttons.get(task_type)
         if btn and not btn.isChecked():
             btn.setChecked(True)
+        self._visible_limit = _HISTORY_PAGE_SIZE
+        self._render_cards()
+
+    def _on_filter_changed(self, _text: str) -> None:
+        self._visible_limit = _HISTORY_PAGE_SIZE
+        self._render_cards()
+
+    def _load_more(self) -> None:
+        self._visible_limit += _HISTORY_PAGE_SIZE
         self._render_cards()
 
     def add_history_entry(
@@ -294,7 +311,17 @@ class HistoryPage(QWidget):
             self._entries.insert(0, entry)
         else:
             self._entries.append(entry)
+        self._visible_limit = _HISTORY_PAGE_SIZE
+        if not prepend and not self.isVisible():
+            self._needs_render = True
+            return
         self._render_cards()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        if self._needs_render:
+            self._needs_render = False
+            self._render_cards()
+        super().showEvent(event)
 
     def _filtered_entries(self) -> list[_HistoryRow]:
         keyword = self.search_edit.text().strip().lower()
@@ -318,9 +345,10 @@ class HistoryPage(QWidget):
     def _render_cards(self) -> None:
         self._clear_card_widgets()
         visible = self._filtered_entries()
+        self._matching_count = len(visible)
 
         # 마지막 stretch 직전에 순서대로 삽입
-        for idx, entry in enumerate(visible):
+        for idx, entry in enumerate(visible[: self._visible_limit]):
             card = _HistoryCard(entry, self.cards_container)
             card.open_requested.connect(self._open_file)
             card.folder_requested.connect(self._open_folder)
@@ -374,13 +402,15 @@ class HistoryPage(QWidget):
     def _update_empty_state(self) -> None:
         total = len(self._entries)
         shown = len(self._cards)
+        self.load_more_btn.setVisible(self._matching_count > shown)
+        self.load_more_btn.setText(f"더 보기 ({shown} / {self._matching_count}건)")
         if total == 0:
             self.empty_label.setText("아직 완료된 작업 기록이 없습니다.")
             self.empty_sub_label.setText("영상 다운로드나 변환을 완료하면 여기에 자동으로 정리됩니다.")
             self.empty_frame.setVisible(True)
             self.scroll_area.setVisible(False)
             self.count_label.setText("")
-        elif shown == 0:
+        elif self._matching_count == 0:
             self.empty_label.setText("조건에 맞는 기록이 없습니다.")
             self.empty_sub_label.setText("검색어를 지우거나 다른 종류 탭을 선택해 보세요.")
             self.empty_frame.setVisible(True)
@@ -389,8 +419,8 @@ class HistoryPage(QWidget):
         else:
             self.empty_frame.setVisible(False)
             self.scroll_area.setVisible(True)
-            if shown == total:
-                self.count_label.setText(f"총 {total}건")
+            if shown == self._matching_count:
+                self.count_label.setText(f"총 {self._matching_count}건")
             else:
-                self.count_label.setText(f"{shown} / {total}건")
+                self.count_label.setText(f"{shown} / {self._matching_count}건")
         self.clear_btn.setEnabled(total > 0)

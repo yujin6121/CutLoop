@@ -10,6 +10,8 @@ import sys
 from typing import Optional
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QHideEvent, QShowEvent
+from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -51,6 +53,7 @@ class AudioPage(QWidget):
         self.ffmpeg_manager = ffmpeg_manager or FFmpegManager()
         self.current_media_path: Optional[str] = None
         self.last_output_path: Optional[str] = None
+        self._resume_preview_on_show = False
         self._init_ui()
         self.apply_settings(self.settings_manager.get_all())
 
@@ -288,6 +291,7 @@ class AudioPage(QWidget):
             self.load_media(text)
 
     def load_media(self, file_path: str) -> None:
+        self._resume_preview_on_show = False
         self.current_media_path = file_path
         self.file_path_edit.setText(file_path)
         self.preview_panel.load_media(file_path)
@@ -299,6 +303,20 @@ class AudioPage(QWidget):
             source=p,
         )
         self.output_path_edit.setText(str(default_out))
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        self._resume_preview_on_show = (
+            self.preview_panel.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        )
+        if self._resume_preview_on_show:
+            self.preview_panel.pause()
+        super().hideEvent(event)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        if self._resume_preview_on_show:
+            self.preview_panel.play()
+            self._resume_preview_on_show = False
+        super().showEvent(event)
 
     def _browse_file(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
