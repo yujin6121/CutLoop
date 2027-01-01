@@ -27,17 +27,20 @@ class TaskWorker(QThread):
     def run(self) -> None:
         """백그라운드 스레드 루프."""
         self.started.emit()
-        self.task.on_progress = lambda pct: self.progress.emit(int(pct))
+        task = self.task
+        task.on_progress = lambda pct: self.progress.emit(int(pct))
         try:
-            self.task.run()
-            if self.task.is_cancelled():
+            task.run()
+            if task.is_cancelled():
                 self.finished_cancelled.emit()
-            elif self.task.error:
-                self.finished_failed.emit(self.task.error)
+            elif task.error:
+                self.finished_failed.emit(task.error)
             else:
-                self.finished_success.emit(self.task)
+                self.finished_success.emit(task)
         except Exception as e:
             self.finished_failed.emit(str(e))
+        finally:
+            task.on_progress = None
 
     def cancel(self) -> None:
         """작업 취소 요청."""

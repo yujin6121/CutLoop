@@ -10,7 +10,8 @@ import subprocess
 import sys
 
 from PySide6.QtCore import QSize, Qt, Signal
-from PySide6.QtGui import QMovie
+from PySide6.QtGui import QHideEvent, QMovie, QShowEvent
+from PySide6.QtMultimedia import QMediaPlayer
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -94,6 +95,8 @@ class GifPage(QWidget):
         self.current_media_path: Optional[str] = None
         self.last_output_path: Optional[str] = None
         self._gif_movie: Optional[QMovie] = None
+        self._resume_preview_on_show = False
+        self._resume_gif_on_show = False
         self._init_ui()
         self.apply_settings(self.settings_manager.get_all())
 
@@ -391,6 +394,7 @@ class GifPage(QWidget):
             self.load_media(text)
 
     def load_media(self, file_path: str) -> None:
+        self._resume_preview_on_show = False
         self.current_media_path = file_path
         self.file_path_edit.setText(file_path)
         self.preview_panel.load_media(file_path)
@@ -399,6 +403,28 @@ class GifPage(QWidget):
         out_dir = resolve_directory(self.settings_manager.get("default_output_directory"))
         default_out = unique_path(out_dir / f"{p.stem}.gif", source=p)
         self.output_path_edit.setText(str(default_out))
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        self._resume_preview_on_show = (
+            self.preview_panel.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        )
+        if self._resume_preview_on_show:
+            self.preview_panel.pause()
+        self._resume_gif_on_show = bool(
+            self._gif_movie and self._gif_movie.state() == QMovie.MovieState.Running
+        )
+        if self._resume_gif_on_show:
+            self._gif_movie.setPaused(True)
+        super().hideEvent(event)
+
+    def showEvent(self, event: QShowEvent) -> None:
+        if self._resume_preview_on_show:
+            self.preview_panel.play()
+            self._resume_preview_on_show = False
+        if self._resume_gif_on_show and self._gif_movie:
+            self._gif_movie.setPaused(False)
+            self._resume_gif_on_show = False
+        super().showEvent(event)
 
     def _browse_file(self) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
@@ -505,7 +531,7 @@ class GifPage(QWidget):
                 scaled = self._scaled_preview_size(natural)
                 if scaled.isValid() and not scaled.isEmpty():
                     movie.setScaledSize(scaled)
-                movie.setCacheMode(QMovie.CacheMode.CacheAll)
+                movie.setCacheMode(QMovie.CacheMode.CacheNone)
                 self.gif_preview_label.setMovie(movie)
                 self._gif_movie = movie
                 movie.start()
@@ -550,6 +576,7 @@ class GifPage(QWidget):
         if self._gif_movie is None:
             return
         movie, self._gif_movie = self._gif_movie, None
+        self._resume_gif_on_show = False
         try:
             if movie.state() != QMovie.MovieState.NotRunning:
                 movie.stop()

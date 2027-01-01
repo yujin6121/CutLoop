@@ -29,6 +29,7 @@ from media_studio.processors.ffmpeg_manager import FFmpegManager
 from media_studio.processors.ffmpeg_runner import subprocess_creation_flags
 
 _THUMB_COUNT = 10
+_MAX_THUMBNAILS = _THUMB_COUNT
 
 
 def _nice_tick_step(duration: float, max_ticks: int = 8) -> float:
@@ -107,7 +108,7 @@ class _PremiereTrackWidget(QWidget):
         self._drag_window_len: float = 0.0
 
     def set_thumbnails(self, pixmaps: list[QPixmap]) -> None:
-        self._thumbnails = pixmaps
+        self._thumbnails = pixmaps[-_MAX_THUMBNAILS:]
         self.update()
 
     def set_state(
@@ -494,7 +495,10 @@ class TimelinePanel(QFrame):
         """미디어 파일을 연결해 트랙 썸네일 필름스트립을 비동기 추출한다."""
         if duration > 0:
             self.set_duration(duration)
-        if not file_path or file_path == self._media_path:
+        if not file_path:
+            self.clear_media()
+            return
+        if file_path == self._media_path:
             return
         self._media_path = file_path
         self._thumb_gen += 1
@@ -516,6 +520,15 @@ class TimelinePanel(QFrame):
             args=(gen_id, str(p), dur),
             daemon=True,
         ).start()
+
+    def clear_media(self) -> None:
+        """현재 미디어와 연결된 썸네일을 해제하고 진행 중인 결과를 무효화한다."""
+        self._thumb_gen += 1
+        self._media_path = None
+        self.track_widget.set_thumbnails([])
+        self.total_duration = 0.0
+        self.current_position = 0.0
+        self.set_duration(0.0)
 
     def _extract_filmstrip_worker(self, gen_id: int, file_path: str, duration: float) -> None:
         tmp_dir = Path(tempfile.mkdtemp(prefix="cutloop_thumbs_"))
